@@ -1,0 +1,223 @@
+#!/opt/agent-memory/venv/bin/python
+"""memory - shared agent memory (SQLite + sqlite-vec) with local OMLX embeddings.
+
+The ONLY supported way to touch memory.db. Do not open the DB with sqlite3 directly.
+
+  memory add "text" [--kind note|thought|learning|decision|work] [--tags a,b] [--agent NAME]
+  memory get ID
+  memory list [--limit 20] [--kind K] [--tag T] [--agent A]
+  memory update ID [--text T] [--kind K] [--tags a,b]
+  memory delete ID
+  memory search "query" [-k 5] [--kind K] [--text]   (semantic; --text = plain substring)
+  memory reindex          (re-embed notes that have no vector, e.g. OMLX was down)
+  memory info             (db path, counts, embedding model)
+
+Env: MEMORY_DB (default /var/lib/agent-memory/memory.db), OMLX_URL (default http://omlx:8000/v1),
+     MEMORY_EMBED_MODEL (default embeddinggemma-2-bf16), MEMORY_AGENT (default author name).
+"""
+import argparse, json, os, sqlite3, struct, sys, time, urllib.request, urllib.error
+
+DB_PATH = os.environ.get("MEMORY_DB", "/var/lib/agent-memory/memory.db")
+OMLX_URL = os.environ.get("OMLX_URL", "http://omlx:8000/v1").rstrip("/")
+MODEL = os.environ.get("MEMORY_EMBED_MODEL", "embeddinggemma-2-bf16")
+DIM = 768
+DOC_PREFIX = "title: none | text: "          # embeddinggemma document format
+QUERY_PREFIX = "task: search result | query: "  # embeddinggemma query format
+KINDS = ("note", "thought", "learning", "decision", "work")
+
+os.umask(0o002)  # DB is shared by all agents (group-writable)
+
+
+def die(msg, code=1):
+    print(f"memory: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def embed(text, prefix):
+    body = json.dumps({"model": MODEL, "input": [prefix + text]}).encode()
+    req = urllib.request.Request(OMLX_URL + "/embeddings", body, {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            vec = json.load(r)["data"][0]["embedding"]
+    except (urllib.error.URLError, OSError, KeyError, ValueError) as e:
+        raise RuntimeError(f"embedding failed via {OMLX_URL} ({e})")
+    if len(vec) != DIM:
+        raise RuntimeError(f"expected {DIM}-dim embedding, got {len(vec)}")
+    return struct.pack(f"{DIM}f", *vec)
+
+
+def connect():
+    import sqlite_vec
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    new = not os.path.exists(DB_PATH)
+    db = sqlite3.connect(DB_PATH, timeout=30)
+    db.enable_load_extension(True)
+    sqlite_vec.load(db)
+    db.enable_load_extension(False)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("PRAGMA busy_timeout=30000")
+    db.executescript(f"""
+        CREATE TABLE IF NOT EXISTS notes(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+            agent TEXT NOT NULL DEFAULT 'unknown',
+            kind TEXT NOT NULL DEFAULT 'note',
+            tags TEXT NOT NULL DEFAULT '',
+            content TEXT NOT NULL);
+        CREATE VIRTUAL TABLE IF NOT EXISTS vec_notes USING vec0(embedding float[{DIM}] distance_metric=cosine);
+    """)
+    if new:
+        try:
+            os.chmod(DB_PATH, 0o664)
+        except OSError:
+            pass
+    return db
+
+
+def now():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def norm_tags(t):
+    return ",".join(sorted({x.strip().lower() for x in (t or "").split(",") if x.strip()}))
+
+
+def put_vec(db, nid, content):
+    blob = embed(content, DOC_PREFIX)
+    db.execute("DELETE FROM vec_notes WHERE rowid=?", (nid,))
+    db.execute("INSERT INTO vec_notes(rowid, embedding) VALUES (?,?)", (nid, blob))
+
+
+def show(r, extra=""):
+    tags = f" [{r['tags']}]" if r["tags"] else ""
+    print(f"#{r['id']} {r['created_at']} {r['kind']} by {r['agent']}{tags}{extra}\n{r['content']}\n")
+
+
+def cmd_add(a, db):
+    text = a.text if a.text != "-" else sys.stdin.read()
+    text = text.strip()
+    if not text:
+        die("empty text")
+    cur = db.execute("INSERT INTO notes(created_at,updated_at,agent,kind,tags,content) VALUES (?,?,?,?,?,?)",
+                     (now(), now(), a.agent, a.kind, norm_tags(a.tags), text))
+    nid = cur.lastrowid
+    try:
+        put_vec(db, nid, text)
+        warn = ""
+    except RuntimeError as e:
+        warn = f" (saved WITHOUT embedding: {e}; run 'memory reindex' later)"
+    db.commit()
+    print(f"added #{nid}{warn}")
+
+
+def cmd_get(a, db):
+    r = db.execute("SELECT * FROM notes WHERE id=?", (a.id,)).fetchone()
+    if not r:
+        die(f"no note #{a.id}", 2)
+    show(r)
+
+
+def cmd_list(a, db):
+    q, p = "SELECT * FROM notes WHERE 1=1", []
+    if a.kind: q += " AND kind=?"; p.append(a.kind)
+    if a.agent: q += " AND agent=?"; p.append(a.agent)
+    if a.tag: q += " AND (','||tags||',') LIKE ?"; p.append(f"%,{a.tag.lower()},%")
+    q += " ORDER BY id DESC LIMIT ?"; p.append(a.limit)
+    rows = db.execute(q, p).fetchall()
+    for r in rows: show(r)
+    if not rows: print("(no notes)")
+
+
+def cmd_update(a, db):
+    r = db.execute("SELECT * FROM notes WHERE id=?", (a.id,)).fetchone()
+    if not r:
+        die(f"no note #{a.id}", 2)
+    text = a.text.strip() if a.text is not None else r["content"]
+    kind = a.kind or r["kind"]
+    tags = norm_tags(a.tags) if a.tags is not None else r["tags"]
+    db.execute("UPDATE notes SET content=?,kind=?,tags=?,updated_at=? WHERE id=?", (text, kind, tags, now(), a.id))
+    warn = ""
+    if a.text is not None:
+        try:
+            put_vec(db, a.id, text)
+        except RuntimeError as e:
+            db.execute("DELETE FROM vec_notes WHERE rowid=?", (a.id,))
+            warn = f" (embedding dropped: {e}; run 'memory reindex')"
+    db.commit()
+    print(f"updated #{a.id}{warn}")
+
+
+def cmd_delete(a, db):
+    n = db.execute("DELETE FROM notes WHERE id=?", (a.id,)).rowcount
+    db.execute("DELETE FROM vec_notes WHERE rowid=?", (a.id,))
+    db.commit()
+    if not n:
+        die(f"no note #{a.id}", 2)
+    print(f"deleted #{a.id}")
+
+
+def cmd_search(a, db):
+    if a.text:  # plain substring search, no embedding needed
+        q, p = "SELECT * FROM notes WHERE content LIKE ?", [f"%{a.query}%"]
+        if a.kind: q += " AND kind=?"; p.append(a.kind)
+        rows = db.execute(q + " ORDER BY id DESC LIMIT ?", p + [a.k]).fetchall()
+        for r in rows: show(r)
+        if not rows: print("(no matches)")
+        return
+    try:
+        qb = embed(a.query, QUERY_PREFIX)
+    except RuntimeError as e:
+        die(f"{e}; use --text for substring search")
+    # over-fetch then filter by kind so k results survive the filter
+    hits = db.execute("SELECT rowid, distance FROM vec_notes WHERE embedding MATCH ? AND k=?",
+                      (qb, max(a.k * 5, 50) if a.kind else a.k)).fetchall()
+    shown = 0
+    for h in hits:
+        r = db.execute("SELECT * FROM notes WHERE id=?", (h["rowid"],)).fetchone()
+        if not r or (a.kind and r["kind"] != a.kind):
+            continue
+        show(r, f"  (similarity {1 - h['distance']:.3f})")
+        shown += 1
+        if shown >= a.k:
+            break
+    if not shown:
+        print("(no matches)")
+
+
+def cmd_reindex(a, db):
+    rows = db.execute("SELECT id, content FROM notes WHERE id NOT IN (SELECT rowid FROM vec_notes)").fetchall()
+    for r in rows:
+        put_vec(db, r["id"], r["content"])
+        db.commit()
+    print(f"reindexed {len(rows)} note(s)")
+
+
+def cmd_info(a, db):
+    n = db.execute("SELECT count(*) FROM notes").fetchone()[0]
+    v = db.execute("SELECT count(*) FROM vec_notes").fetchone()[0]
+    print(f"db: {DB_PATH}\nnotes: {n} (embedded: {v})\nmodel: {MODEL} ({DIM}-dim) via {OMLX_URL}")
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="memory", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sp = ap.add_subparsers(dest="cmd", required=True)
+    s = sp.add_parser("add"); s.add_argument("text", help="note text, or - for stdin")
+    s.add_argument("--kind", choices=KINDS, default="note"); s.add_argument("--tags", default="")
+    s.add_argument("--agent", default=os.environ.get("MEMORY_AGENT", "unknown")); s.set_defaults(f=cmd_add)
+    s = sp.add_parser("get"); s.add_argument("id", type=int); s.set_defaults(f=cmd_get)
+    s = sp.add_parser("list"); s.add_argument("--limit", type=int, default=20); s.add_argument("--kind", choices=KINDS)
+    s.add_argument("--tag"); s.add_argument("--agent"); s.set_defaults(f=cmd_list)
+    s = sp.add_parser("update"); s.add_argument("id", type=int); s.add_argument("--text"); s.add_argument("--kind", choices=KINDS)
+    s.add_argument("--tags"); s.set_defaults(f=cmd_update)
+    s = sp.add_parser("delete"); s.add_argument("id", type=int); s.set_defaults(f=cmd_delete)
+    s = sp.add_parser("search"); s.add_argument("query"); s.add_argument("-k", type=int, default=5)
+    s.add_argument("--kind", choices=KINDS); s.add_argument("--text", action="store_true"); s.set_defaults(f=cmd_search)
+    sp.add_parser("reindex").set_defaults(f=cmd_reindex)
+    sp.add_parser("info").set_defaults(f=cmd_info)
+    a = ap.parse_args()
+    a.f(a, connect())
+
+
+if __name__ == "__main__":
+    main()

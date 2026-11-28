@@ -1,0 +1,15 @@
+[Unit]
+Description=TaskSquad daemon (sandbox)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=root
+WorkingDirectory=/root/workspace
+Environment=XDG_RUNTIME_DIR=/run/user/0 HOME=/root IS_SANDBOX=1 PATH=/root/.local/bin:/usr/local/bin:/usr/bin:/bin PLAYWRIGHT_BROWSERS_PATH=/opt/pw
+ExecStart=/usr/local/bin/tsq-kr /usr/local/bin/tsq
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

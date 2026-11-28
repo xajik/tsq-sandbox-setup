@@ -1,0 +1,18 @@
+# /root/.tasksquad/config.toml  (chmod 600; holds agent tokens, never commit)
+# Create each agent in the TaskSquad dashboard, then copy its id and token here.
+[server]
+url = "https://api.tasksquad.ai"
+
+[[agents]]
+id       = "<claude-agent-id>"
+name     = "cc-sandbox"
+token    = "<claude-agent-token>"
+command  = "claude --dangerously-skip-permissions"
+work_dir = "/root/workspace"
+
+[[agents]]
+id       = "<codex-agent-id>"
+name     = "cdx-sandbox"
+token    = "<codex-agent-token>"
+command  = "codex --yolo"
+work_dir = "/root/workspace"

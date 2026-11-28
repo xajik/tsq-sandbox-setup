@@ -1,0 +1,9 @@
+[Unit]
+Description=Check for and install tsq daemon updates
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/tsq-autoupdate
+TimeoutStartSec=3600

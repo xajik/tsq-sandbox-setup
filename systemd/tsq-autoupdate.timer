@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly tsq update check (and shortly after boot)
+
+[Timer]
+OnBootSec=2min
+OnActiveSec=15min
+OnUnitActiveSec=1h
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

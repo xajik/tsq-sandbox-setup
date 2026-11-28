@@ -1,0 +1,3 @@
+#!/bin/bash
+# run a command inside a private D-Bus session with an unlocked gnome-keyring (sandbox-only password)
+exec dbus-run-session -- bash -c "eval \$(printf \"%s\" sandbox-keyring | gnome-keyring-daemon --daemonize --login --components=secrets 2>/dev/null); exec \"\$@\"" _ "$@"
