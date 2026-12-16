@@ -48,7 +48,8 @@ the first use.
 | `node` 22, `npm`, `npx`, `wrangler` | JS toolchain and Cloudflare CLI. |
 | `memory` | Shared memory DB CLI (see below). |
 | `sqlite3`, `python3` | `sqlite3` for read-only inspection of other databases (not `memory.db`). System Python is externally managed: use a venv or `uv`. |
-| `rtk` | Optional output-compressing proxy for Claude and Codex hooks. Never blocks work. |
+| `but` | GitButler CLI (skill `but`). Use it only inside your own worktree (see Git below). |
+| `rtk` | Output-compressing proxy; hooks rewrite shell commands to `rtk <cmd>` automatically. If output looks cut or altered, get the raw version with `rtk proxy <cmd>`. |
 | `tmux`, `jq`, `curl`, `xvfb`, `x11vnc`, `noVNC`, `scrot`, `xdotool` | Helpers for the browser display. |
 | `skills` CLI | `npx skills add <repo> --skill <name> -g` installs more global skills. |
 
@@ -97,6 +98,10 @@ edit in the shared checkout breaks everyone else's work.
   cd /root/worktrees/<short-name>
   ```
   `<type>` is one of `docs`, `feat`, `fix`, `ops`, `draft`. One worktree per task; never share one.
+- GitButler (`but`) is optional; plain `git` is always fine. Run `but` **only inside your worktree**,
+  for example `but diff`, then `but commit -m "..." <id>` without `-b`. Never run a `but` command that
+  changes anything in the main checkout: `but commit -b` there switches it off `main`. Where the `but`
+  skill says otherwise (never use `git` writes, work in a shared checkout), this file wins.
 - Worktrees live under `/root/worktrees/` (inside the machine, not the host mount). Git records
   worktree paths as absolute paths, so run git for this repo **inside the machine only**.
 - Git-ignored files are not copied into a worktree. If a tool needs `.env`, symlink it:

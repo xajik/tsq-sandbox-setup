@@ -72,16 +72,26 @@ export PATH=/root/.local/bin:$PATH
 uv tool install browser-harness
 uv tool install browser-use
 ln -sf /root/.local/bin/{uv,browser-harness,browser-use} /usr/local/bin/
+
+# GitButler CLI (`but`) and rtk (token-saving output proxy); both install into /root/.local/bin
+export GITBUTLER_NONINTERACTIVE=1      # no prompts, even when run from a terminal
+curl -fsSL https://gitbutler.com/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh
+ln -sf /root/.local/bin/{but,rtk} /usr/local/bin/
+but --version && rtk --version
+but config metrics disable             # GitButler usage metrics; rtk telemetry is off by default
 ```
 
-Optional: `rtk` (token-saving output proxy). Install it from its releases into `/root/.local/bin`, then
-add the hooks in step 4. Skip it if unavailable; nothing depends on it.
+Both installers verify their download (GitButler: signature, rtk: sha256) and install the latest
+release; re-run them to update. To pin a version, set `GITBUTLER_VERSION=X.Y.Z` or `RTK_VERSION=vX.Y.Z`
+for the `sh` side of the pipe. The rtk hooks are added in step 4.
 
 ### Global skills (shared by Claude and Codex)
 
 ```bash
 npx skills add browser-use/browser-harness -g -y
 npx skills add cloudflare/skills -g -y          # only if the project uses Cloudflare
+but skill install --global --path '~/.agents/skills/but'   # without it, every `but` call nags agents to install it
 # skills land in /root/.agents/skills; make them visible to Claude Code too:
 mkdir -p /root/.claude/skills
 for d in /root/.agents/skills/*/; do ln -sfn "../../.agents/skills/$(basename "$d")" /root/.claude/skills/; done
@@ -99,19 +109,20 @@ codex login     # complete the login
 Non-interactive settings for unattended runs:
 
 ```bash
-# Claude: skip the bypass-permissions warning; rtk hook only if rtk is installed
-cat > /root/.claude/settings.json <<'EOF'
-{
-  "skipDangerousModePermissionPrompt": true,
-  "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "rtk hook claude" } ] } ] }
-}
-EOF
-# Codex: trust the workspace (append to /root/.codex/config.toml)
-printf '\n[projects."/root/workspace"]\ntrust_level = "trusted"\n' >> /root/.codex/config.toml
-# optional rtk hook for Codex: /root/.codex/hooks.json with "command": "rtk hook codex"
+# Claude: skip the bypass-permissions warning (merged, so existing settings survive a re-run)
+mkdir -p /root/.claude /root/.codex
+f=/root/.claude/settings.json; [ -s "$f" ] || echo '{}' > "$f"
+jq '.skipDangerousModePermissionPrompt = true' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+# Codex: trust the workspace (once: a duplicate table makes config.toml invalid)
+grep -qsF '[projects."/root/workspace"]' /root/.codex/config.toml ||
+  printf '\n[projects."/root/workspace"]\ntrust_level = "trusted"\n' >> /root/.codex/config.toml
+# rtk: PreToolUse hooks + RTK.md for both agents
+rtk init -g --agent claude --auto-patch
+rtk init -g --codex
 ```
 
-Remove the `hooks` block if rtk is not installed.
+**Owner:** start `codex` once more and approve the rtk hook if it asks (or through `/hooks`). Codex can
+skip hooks that were never trusted, and unattended runs cannot answer the prompt.
 
 ## 5. GitHub access and the workspace
 
@@ -252,6 +263,8 @@ come up. Log: `/var/log/tsq-autoupdate.log`. Override the release repo with `TSQ
 ```bash
 tsq --version; systemctl is-active tsq; systemctl list-timers tsq-autoupdate.timer --no-pager
 claude --version; codex --version; node --version; wrangler --version
+but --version; rtk --version; but config metrics; ls /root/.claude/skills/but/SKILL.md
+grep -l 'rtk hook' /root/.claude/settings.json /root/.codex/hooks.json     # expect both files
 curl -s localhost:9222/json/version | jq -r .Browser
 memory info
 ssh -T git@github.com 2>&1 | head -1
@@ -265,5 +278,8 @@ Then assign a trivial task to each agent in the TaskSquad dashboard and confirm 
 - Agents: delete them in the TaskSquad dashboard; `systemctl disable --now tsq tsq-autoupdate.timer`.
 - Files: `/usr/local/bin/{tsq,tsq.prev,tsq-kr,tsq-autoupdate,sandbox-browser,memory}`,
   `/etc/systemd/system/tsq*`, `/opt/agent-memory`, `/var/lib/agent-memory`, `/root/.tasksquad`.
+- rtk: `rtk init -g --uninstall; rtk init -g --codex --uninstall`, then delete `rtk` from
+  `/root/.local/bin` and `/usr/local/bin`.
+- GitButler: delete `but` from the same two folders, `/root/.agents/skills/but` and `/root/.claude/skills/but`.
 - GitHub: remove the machine's SSH/deploy key. Browser: sign out of the profile's accounts from the owner's side.
 - Whole machine: `orb delete <machine>` (**host**).
