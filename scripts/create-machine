@@ -1,0 +1,59 @@
+#!/bin/bash
+# Create the sandbox machine. Runs on the HOST (macOS), not inside the machine.
+# Usage: create-machine [orbstack|lima|existing] <machine> <host-folder>
+# Without a platform it shows a menu; without a terminal it stops and asks for one.
+set -euo pipefail
+die() { echo "create-machine: $*" >&2; exit 1; }
+usage="usage: create-machine [orbstack|lima|existing] <machine> <host-folder>"
+
+platform=""
+case "${1:-}" in
+  orbstack|lima|existing) platform="$1"; shift ;;
+  -h|--help) echo "$usage"; exit 0 ;;
+esac
+
+if [ -z "$platform" ]; then
+  [ -t 0 ] || die "choose a platform: orbstack, lima or existing ($usage)"
+  cat <<'MENU'
+Where should the sandbox run?
+  1) OrbStack   macOS, recommended
+  2) Lima       macOS or Linux, open source
+  3) Existing   an Ubuntu machine you already have (VM, LXC, cloud)
+MENU
+  read -r -p "Choice [1]: " choice
+  case "${choice:-1}" in
+    1) platform=orbstack ;;
+    2) platform=lima ;;
+    3) platform=existing ;;
+    *) die "invalid choice: $choice" ;;
+  esac
+fi
+
+if [ "$platform" = existing ]; then
+  echo "Nothing to create. The machine needs Ubuntu 24.04+ with systemd and root access."
+  echo "Open a root shell on it, put the project folder at /root/workspace and continue with step 2."
+  exit 0
+fi
+
+[ $# -eq 2 ] || die "$usage"
+machine="$1"
+[[ "$machine" =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]] || die "machine name may hold letters, digits and '-' only"
+mkdir -p "$2"
+folder="$(cd "$2" && pwd -P)"
+
+case "$platform" in
+  orbstack)
+    command -v orb >/dev/null || die "OrbStack is not installed: brew install orbstack"
+    orb create --isolated --mount "$folder:/root/workspace" ubuntu "$machine"
+    echo "root shell: orb -m $machine -u root bash"
+    echo "viewer (after step 6): http://$machine.orb.local:6080/vnc.html"
+    ;;
+  lima)
+    command -v limactl >/dev/null || die "Lima is not installed: brew install lima"
+    template="$(cd "$(dirname "$0")/../templates" && pwd -P)/lima.yaml"
+    limactl create --tty=false --name="$machine" --param "workspace=$folder" "$template"
+    limactl start --tty=false "$machine"
+    echo "root shell: limactl shell --workdir / $machine sudo -i"
+    echo "viewer (after step 6): http://localhost:6080/vnc.html"
+    ;;
+esac

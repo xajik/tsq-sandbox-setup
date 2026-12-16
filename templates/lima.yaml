@@ -1,0 +1,16 @@
+# Lima machine for a tsq sandbox. Used by scripts/create-machine, which sets param.workspace.
+minimumLimaVersion: 2.0.0
+base: template:ubuntu-lts
+memory: 8GiB
+containerd: {system: false, user: false}
+param:
+  workspace: /nonexistent        # host folder, shared as /root/workspace
+mounts:                          # only this folder is shared, not the home directory
+- location: "{{.Param.workspace}}"
+  mountPoint: /root/workspace
+  writable: true
+portForwards:                    # browser control stays inside the machine; the 6080 viewer is forwarded
+- guestPort: 5900
+  ignore: true
+- guestPort: 9222
+  ignore: true

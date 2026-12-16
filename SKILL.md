@@ -13,6 +13,8 @@ Files in this skill (paths relative to the folder that holds this `SKILL.md`, ca
 
 | File | Installed to | Purpose |
 |---|---|---|
+| `scripts/create-machine` | runs on the **host** | Creates the machine on the platform the owner picks: OrbStack, Lima or an existing one |
+| `templates/lima.yaml` | used by `create-machine` | Lima machine definition |
 | `scripts/tsq-kr` | `/usr/local/bin/tsq-kr` | Runs tsq inside a private D-Bus session with an unlocked gnome-keyring (tsq stores credentials in the keyring) |
 | `scripts/tsq-autoupdate` | `/usr/local/bin/tsq-autoupdate` | Hourly updater: latest GitHub release, sha256 check, waits for idle agents, restarts, rolls back on failure |
 | `scripts/sandbox-browser` | `/usr/local/bin/sandbox-browser` | Persistent Chromium on CDP `:9222`, viewable over noVNC `:6080` |
@@ -38,14 +40,23 @@ Placeholders: `<machine>` machine name, `<host-folder>` owner's folder mounted a
 
 ## 1. Create the machine (**host**)
 
-Any Ubuntu 24.04+ machine with systemd works (VM, LXC, cloud). With OrbStack on macOS:
+**Owner:** choose where the sandbox runs. Agents: ask, do not pick for the owner.
+
+| Platform | When | Root shell | Viewer (step 6) |
+|---|---|---|---|
+| `orbstack` (default) | macOS | `orb -m <machine> -u root bash` | `http://<machine>.orb.local:6080/vnc.html` |
+| `lima` | macOS or Linux, open source | `limactl shell --workdir / <machine> sudo -i` | `http://localhost:6080/vnc.html` |
+| `existing` | any Ubuntu 24.04+ with systemd (VM, LXC, cloud) | your own, e.g. `ssh root@<host>` | SSH tunnel, see step 6 |
 
 ```bash
-orb create --isolated --mount <host-folder>:/root/workspace ubuntu <machine>
-orb -m <machine> -u root bash        # shell inside it
+"$SKILL_DIR/scripts/create-machine" <machine> <host-folder>             # shows a menu
+"$SKILL_DIR/scripts/create-machine" orbstack <machine> <host-folder>    # no menu (agents, scripts)
 ```
 
-`--isolated` keeps the machine away from the rest of the host; only `<host-folder>` is shared.
+On OrbStack and Lima only `<host-folder>` is shared with the machine, as `/root/workspace`. The Lima
+machine gets 8 GiB of memory (change it in `templates/lima.yaml`). Lima does not start
+machines at login unless you run `limactl autostart enable <machine>`. To replace a Lima sandbox with an
+OrbStack one, follow "Move from Lima to OrbStack" at the end.
 
 ## 2. System packages
 
@@ -177,7 +188,8 @@ The password is generated on first start in `/root/.config/sandbox-vnc.pass` (mo
 are at most 8 characters and the connection is not encrypted: never expose port 6080 to the internet.
 
 **Owner:** read the password yourself with `cat /root/.config/sandbox-vnc.pass`, then open
-`http://<machine>.orb.local:6080/vnc.html`. On other machines, tunnel first with
+`http://<machine>.orb.local:6080/vnc.html` (OrbStack) or `http://localhost:6080/vnc.html` (Lima forwards
+the port to the host's localhost by itself). On other machines, tunnel first with
 `ssh -L 6080:localhost:6080 root@<host>` and open `http://localhost:6080/vnc.html`. Sign
 in to the accounts the agents may use. The profile `/root/.config/sandbox-chrome` keeps the sessions.
 Agents attach with `BU_CDP_URL=http://localhost:9222 browser-harness`. Agents must never type
@@ -191,8 +203,10 @@ If the owner runs an OpenAI-compatible OMLX server on the host (port 8000), give
 name for it:
 
 ```bash
-ip=$(getent ahosts host.orb.internal | awk 'NR==1{print $1}')   # OrbStack host address
-grep -q ' omlx$' /etc/hosts || echo "$ip omlx" >> /etc/hosts
+# host address: host.orb.internal on OrbStack, host.lima.internal on Lima
+ip=$(for h in host.orb.internal host.lima.internal; do getent ahosts $h; done | awk 'NR==1{print $1}')
+[ -n "$ip" ] || echo "host address not found: set ip=<address of the OMLX server> by hand"
+[ -z "$ip" ] || grep -q ' omlx$' /etc/hosts || echo "$ip omlx" >> /etc/hosts
 grep -q '^OMLX_URL=' /etc/environment || echo 'OMLX_URL=http://omlx:8000/v1' >> /etc/environment
 curl -s http://omlx:8000/v1/models | jq -r '.data[].id'
 ```
@@ -305,4 +319,30 @@ Then assign a trivial task to each agent in the TaskSquad dashboard and confirm 
   `/root/.local/bin` and `/usr/local/bin`.
 - GitButler: delete `but` from the same two folders, `/root/.agents/skills/but` and `/root/.claude/skills/but`.
 - GitHub: remove the machine's SSH/deploy key. Browser: sign out of the profile's accounts from the owner's side.
-- Whole machine: `orb delete <machine>` (**host**).
+- Whole machine (**host**): `orb delete <machine>` or `limactl delete --force <machine>`.
+
+## Move from Lima to OrbStack
+
+`<old>` is the Lima machine, `<new>` the OrbStack one. Both use the same `<host-folder>`, so the project
+repo, `.env` and `AGENTS.md` need no copying. Everything else under `/root` lives inside the old machine.
+
+1. In `<old>`, push or merge the work in `/root/worktrees`: worktrees are **not** moved. Check each one
+   with `git status` and `git log --branches --not --remotes`.
+2. In `<old>`, once agents are idle: `systemctl disable --now tsq tsq-autoupdate.timer`. Two daemons must
+   never run with the same agent tokens.
+3. **Host:** `"$SKILL_DIR/scripts/create-machine" orbstack <new> <host-folder>`.
+4. **Host:** copy the memory DB, agent config and GitHub key through a pipe, so no secrets land on the
+   host's disk:
+
+   ```bash
+   set -o pipefail
+   limactl shell --workdir / <old> sudo tar -C / -czf - var/lib/agent-memory \
+     root/.tasksquad/config.toml root/.ssh/id_ed25519_github root/.ssh/id_ed25519_github.pub |
+     orb -m <new> -u root tar -C / -xzpf -
+   ```
+5. In `<new>`, run steps 2 to 11; they keep the copied files. After step 8, run
+   `chgrp -R agentmem /var/lib/agent-memory`. In the repo, run `git worktree prune`.
+6. **Owner:** log in again to Claude, Codex, tsq and the browser accounts. Logins are not copied.
+7. When step 11 passes on `<new>`, and only with the owner's approval, delete the old machine:
+   `limactl delete --force <old>` (**host**). Until then, rolling back is stopping `tsq` in `<new>` and
+   running `systemctl enable --now tsq tsq-autoupdate.timer` in `<old>`.

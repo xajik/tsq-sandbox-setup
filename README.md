@@ -11,3 +11,6 @@ npx skills add xajik/tsq-sandbox-setup -g
 ```
 
 Then ask your agent to "set up a tsq sandbox", or follow [SKILL.md](SKILL.md) by hand.
+
+You choose where it runs: [OrbStack](https://orbstack.dev) (default), [Lima](https://lima-vm.io) or an
+Ubuntu machine you already have. SKILL.md also covers moving a sandbox from Lima to OrbStack.
