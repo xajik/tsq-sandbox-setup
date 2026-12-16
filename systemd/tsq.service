@@ -1,7 +1,8 @@
 [Unit]
 Description=TaskSquad daemon (sandbox)
-After=network-online.target
-Wants=network-online.target
+# user@0.service creates /run/user/0 (XDG_RUNTIME_DIR), which the keyring needs
+After=network-online.target user@0.service
+Wants=network-online.target user@0.service
 
 [Service]
 User=root

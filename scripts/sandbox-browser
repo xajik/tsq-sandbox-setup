@@ -2,13 +2,23 @@
 # Viewable, persistent Chromium for agents: Xvfb + openbox + x11vnc + noVNC.
 # CDP on http://localhost:9222, viewer on http://<machine-host>:6080/vnc.html
 # Usage: sandbox-browser [url]
+# The viewer needs the password in $VNC_PASS (created on first run) and listens on localhost only,
+# unless /etc/default/sandbox-browser sets SANDBOX_VNC_BIND=0.0.0.0.
+[ -r /etc/default/sandbox-browser ] && . /etc/default/sandbox-browser
+VNC_BIND="${SANDBOX_VNC_BIND:-127.0.0.1}"
+VNC_PASS="${SANDBOX_VNC_PASSFILE:-/root/.config/sandbox-vnc.pass}"
+if [ ! -s "$VNC_PASS" ]; then   # 8 characters is the VNC protocol maximum
+  mkdir -p "$(dirname "$VNC_PASS")"
+  (umask 077; head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c1-8 > "$VNC_PASS")
+fi
+[ -s "$VNC_PASS" ] || { echo "sandbox-browser: cannot create $VNC_PASS" >&2; exit 1; }
 PROFILE="${SANDBOX_CHROME_PROFILE:-/root/.config/sandbox-chrome}"
 export DISPLAY=:99 PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-/opt/pw}"
 pgrep Xvfb >/dev/null || (Xvfb :99 -screen 0 1440x900x24 >/dev/null 2>&1 &); sleep 1
 pgrep openbox >/dev/null || (openbox >/dev/null 2>&1 &)
-pgrep x11vnc >/dev/null || (x11vnc -display :99 -forever -nopw -localhost -rfbport 5900 >/dev/null 2>&1 &)
-pgrep websockify >/dev/null || (websockify --web /usr/share/novnc 6080 localhost:5900 >/dev/null 2>&1 &)
+pgrep x11vnc >/dev/null || (x11vnc -display :99 -forever -passwdfile "$VNC_PASS" -localhost -rfbport 5900 >/dev/null 2>&1 &)
+pgrep websockify >/dev/null || (websockify --web /usr/share/novnc "$VNC_BIND:6080" localhost:5900 >/dev/null 2>&1 &)
 pgrep -f "user-data-dir=$PROFILE" >/dev/null || (chromium --no-sandbox --disable-gpu --disable-dev-shm-usage \
   --remote-debugging-port=9222 --user-data-dir="$PROFILE" --window-position=0,0 --window-size=1440,900 \
   "${1:-https://accounts.google.com}" >/tmp/chrome.log 2>&1 &)
-echo "viewer: http://$(hostname).orb.local:6080/vnc.html (or http://<host>:6080/vnc.html)"
+echo "viewer: port 6080, /vnc.html (listening on $VNC_BIND; password in $VNC_PASS)"

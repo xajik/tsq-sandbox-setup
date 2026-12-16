@@ -17,6 +17,7 @@ Files in this skill (paths relative to the folder that holds this `SKILL.md`, ca
 | `scripts/tsq-autoupdate` | `/usr/local/bin/tsq-autoupdate` | Hourly updater: latest GitHub release, sha256 check, waits for idle agents, restarts, rolls back on failure |
 | `scripts/sandbox-browser` | `/usr/local/bin/sandbox-browser` | Persistent Chromium on CDP `:9222`, viewable over noVNC `:6080` |
 | `scripts/memory` | `/usr/local/bin/memory` | Shared agent memory CLI (SQLite + sqlite-vec, OMLX embeddings) |
+| `systemd/sandbox-browser.service` | `/etc/systemd/system/` | Starts the browser at boot |
 | `systemd/tsq.service` | `/etc/systemd/system/` | The daemon |
 | `systemd/tsq-autoupdate.{service,timer}` | `/etc/systemd/system/` | Auto-update |
 | `templates/config.toml.example` | `/root/.tasksquad/config.toml` | Daemon agents (ids + tokens) |
@@ -32,7 +33,8 @@ Placeholders: `<machine>` machine name, `<host-folder>` owner's folder mounted a
 - Steps marked **owner** need a human (interactive logins, 2FA, CAPTCHAs): stop and ask.
 - Keep a change record (what, where, how to undo) in `/root/workspace/SANDBOX.md`, and in `memory`
   once step 8 is done.
-- Idempotent: each step checks or overwrites; re-running it is safe.
+- Idempotent: re-running a step is safe. Scripts and units are overwritten; files you filled in
+  (`config.toml`, `AGENTS.md`, SSH key) are kept.
 
 ## 1. Create the machine (**host**)
 
@@ -127,8 +129,8 @@ skip hooks that were never trusted, and unattended runs cannot answer the prompt
 ## 5. GitHub access and the workspace
 
 ```bash
-ssh-keygen -t ed25519 -N '' -C "<machine>-sandbox" -f /root/.ssh/id_ed25519_github
-cat >> /root/.ssh/config <<'EOF'
+[ -e /root/.ssh/id_ed25519_github ] || ssh-keygen -t ed25519 -N '' -C "<machine>-sandbox" -f /root/.ssh/id_ed25519_github
+grep -qsF id_ed25519_github /root/.ssh/config || cat >> /root/.ssh/config <<'EOF'
 Host github.com
   IdentityFile /root/.ssh/id_ed25519_github
   IdentitiesOnly yes
@@ -138,7 +140,7 @@ cat /root/.ssh/id_ed25519_github.pub   # owner: add as a GitHub SSH key (or a re
 ssh -T git@github.com                  # expect "Hi <user>!"
 
 cd /root/workspace
-git clone git@github.com:<owner>/<repo>.git
+[ -d <repo> ] || git clone git@github.com:<owner>/<repo>.git
 mkdir -p /root/worktrees               # git worktrees for agents (see AGENTS.md)
 ```
 
@@ -148,9 +150,11 @@ tooling needs it (`cp .env <repo>/.env`, must be git-ignored).
 Common agent guide:
 
 ```bash
-cp "$SKILL_DIR/templates/AGENTS.md" /root/workspace/AGENTS.md
+[ -e /root/workspace/AGENTS.md ] || cp "$SKILL_DIR/templates/AGENTS.md" /root/workspace/AGENTS.md
 ln -sfn AGENTS.md /root/workspace/CLAUDE.md     # Claude reads CLAUDE.md, Codex reads AGENTS.md
 ```
+
+An existing `AGENTS.md` is kept; `diff` it against the template to pick up template changes.
 
 Then replace every `<...>` placeholder in it and add project-specific sections (accounts, approved
 infrastructure, email rules). Keep the business role and goal in `<repo>/AGENTS.md`, not here.
@@ -159,10 +163,22 @@ infrastructure, email rules). Keep the business role and goal in `<repo>/AGENTS.
 
 ```bash
 install -m 755 "$SKILL_DIR/scripts/sandbox-browser" /usr/local/bin/sandbox-browser
-sandbox-browser https://accounts.google.com
+install -m 644 "$SKILL_DIR/systemd/sandbox-browser.service" /etc/systemd/system/
+# OrbStack only: let the host open the viewer at <machine>.orb.local. Never do this on cloud or LAN machines.
+uname -r | grep -qi orbstack && echo 'SANDBOX_VNC_BIND=0.0.0.0' > /etc/default/sandbox-browser
+systemctl daemon-reload
+systemctl enable sandbox-browser
+pkill x11vnc; pkill websockify; sleep 2   # drop viewers started by an older, passwordless version
+systemctl restart sandbox-browser
 ```
 
-**Owner:** open `http://<machine>.orb.local:6080/vnc.html` (or `http://<host>:6080/vnc.html`) and sign
+The viewer controls signed-in accounts, so it asks for a password and listens on localhost by default.
+The password is generated on first start in `/root/.config/sandbox-vnc.pass` (mode 600). VNC passwords
+are at most 8 characters and the connection is not encrypted: never expose port 6080 to the internet.
+
+**Owner:** read the password yourself with `cat /root/.config/sandbox-vnc.pass`, then open
+`http://<machine>.orb.local:6080/vnc.html`. On other machines, tunnel first with
+`ssh -L 6080:localhost:6080 root@<host>` and open `http://localhost:6080/vnc.html`. Sign
 in to the accounts the agents may use. The profile `/root/.config/sandbox-chrome` keeps the sessions.
 Agents attach with `BU_CDP_URL=http://localhost:9222 browser-harness`. Agents must never type
 passwords; they report login walls instead.
@@ -223,7 +239,7 @@ Agents and config (**owner** creates the agents in the TaskSquad dashboard and s
 
 ```bash
 mkdir -p /root/.tasksquad && chmod 700 /root/.tasksquad
-cp "$SKILL_DIR/templates/config.toml.example" /root/.tasksquad/config.toml
+[ -e /root/.tasksquad/config.toml ] || cp "$SKILL_DIR/templates/config.toml.example" /root/.tasksquad/config.toml
 chmod 600 /root/.tasksquad/config.toml
 # fill in <...-agent-id> and <...-agent-token>; never print the file afterwards
 /usr/local/bin/tsq-kr /usr/local/bin/tsq login     # owner: account login, if the daemon asks for it
@@ -233,6 +249,7 @@ Service:
 
 ```bash
 install -m 644 "$SKILL_DIR/systemd/tsq.service" /etc/systemd/system/tsq.service
+loginctl enable-linger root            # keeps /run/user/0 at boot and after root logs out
 systemctl daemon-reload
 systemctl enable --now tsq
 systemctl is-active tsq && journalctl -u tsq -n 30 --no-pager
@@ -266,18 +283,24 @@ claude --version; codex --version; node --version; wrangler --version
 but --version; rtk --version; but config metrics; ls /root/.claude/skills/but/SKILL.md
 grep -l 'rtk hook' /root/.claude/settings.json /root/.codex/hooks.json     # expect both files
 curl -s localhost:9222/json/version | jq -r .Browser
+systemctl is-enabled sandbox-browser; stat -c '%a %n' /root/.config/sandbox-vnc.pass     # enabled, 600
+ss -ltn | grep -E ':(5900|6080|9222) '  # 5900 and 9222 on localhost only; 6080 too, except on OrbStack
+loginctl show-user root -p Linger; ls -d /run/user/0      # Linger=yes
 memory info
 ssh -T git@github.com 2>&1 | head -1
 ls -l /root/workspace/AGENTS.md /root/workspace/CLAUDE.md; stat -c '%a %n' /root/workspace/.env /root/.tasksquad/config.toml
 ```
 
+Reboot the machine once and repeat these checks: the browser and the daemon must come back by themselves.
 Then assign a trivial task to each agent in the TaskSquad dashboard and confirm it completes.
 
 ## 12. Undo
 
-- Agents: delete them in the TaskSquad dashboard; `systemctl disable --now tsq tsq-autoupdate.timer`.
+- Agents: delete them in the TaskSquad dashboard; `systemctl disable --now tsq tsq-autoupdate.timer sandbox-browser`;
+  `loginctl disable-linger root`.
 - Files: `/usr/local/bin/{tsq,tsq.prev,tsq-kr,tsq-autoupdate,sandbox-browser,memory}`,
-  `/etc/systemd/system/tsq*`, `/opt/agent-memory`, `/var/lib/agent-memory`, `/root/.tasksquad`.
+  `/etc/systemd/system/{tsq*,sandbox-browser.service}`, `/etc/default/sandbox-browser`,
+  `/root/.config/sandbox-vnc.pass`, `/opt/agent-memory`, `/var/lib/agent-memory`, `/root/.tasksquad`.
 - rtk: `rtk init -g --uninstall; rtk init -g --codex --uninstall`, then delete `rtk` from
   `/root/.local/bin` and `/usr/local/bin`.
 - GitButler: delete `but` from the same two folders, `/root/.agents/skills/but` and `/root/.claude/skills/but`.

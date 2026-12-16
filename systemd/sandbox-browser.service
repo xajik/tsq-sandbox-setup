@@ -1,0 +1,12 @@
+[Unit]
+Description=Persistent agent browser (Chromium CDP + noVNC)
+Before=tsq.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=HOME=/root
+ExecStart=/usr/local/bin/sandbox-browser about:blank
+
+[Install]
+WantedBy=multi-user.target

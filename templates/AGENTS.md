@@ -29,8 +29,10 @@ the first use.
   print(page_info())
   PY
   ```
-- If Chromium is not running, start it with `sandbox-browser <url>` (Xvfb + openbox + noVNC, viewable
-  by the owner at `http://<machine-host>:6080/vnc.html`), then retry.
+- It starts at boot (systemd unit `sandbox-browser`). If Chromium is not running, start it with
+  `sandbox-browser <url>` (Xvfb + openbox + noVNC), then retry. The owner can watch it at
+  `http://<machine-host>:6080/vnc.html` with a password. Never print that password, and do not change
+  the viewer's bind address.
 - **Fallback:** `browser-use --cdp-url http://localhost:9222 open <url>` (skill `browser-use`).
 - Use the existing signed-in sessions. **Never type passwords into sign-in pages.** If you meet a
   login wall, 2FA or CAPTCHA, stop and report it instead of bypassing it.
