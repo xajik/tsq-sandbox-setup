@@ -1,16 +1,92 @@
 # tsq-sandbox-setup
 
-Agent skill (Claude Code and Codex) that sets up a disposable Linux sandbox running the
-[TaskSquad](https://tasksquad.ai) `tsq` daemon: dependencies, persistent agent browser, shared memory
-DB, the daemon as a systemd service with hourly auto-update, and a common `AGENTS.md`.
+Agent skill (Claude Code and Codex) that builds a disposable Linux sandbox where
+[TaskSquad](https://tasksquad.ai) agents work unattended. The `tsq` daemon runs in the sandbox as a
+service, and starts Claude Code or Codex for each task you assign in the TaskSquad dashboard.
 
-Install the skill globally for both agents:
+## How it works with tsq agents
 
-```bash
-npx skills add xajik/tsq-sandbox-setup -g
+```
+TaskSquad dashboard          sandbox machine (Ubuntu, root)
+  you assign a task  ──────▶  tsq daemon (systemd)
+                                └─ tmux session tsq-<id>
+                                     └─ claude or codex, in /root/workspace
+                                          ├─ AGENTS.md      rules for this machine
+                                          ├─ <repo>         project code, one git worktree per task
+                                          ├─ browser        signed-in Chromium
+                                          └─ memory         notes shared by all agents
 ```
 
-Then ask your agent to "set up a tsq sandbox", or follow [SKILL.md](SKILL.md) by hand.
+1. You create each agent in the TaskSquad dashboard and put its id and token in
+   `/root/.tasksquad/config.toml` in the sandbox. The template defines two agents:
 
-You choose where it runs: [OrbStack](https://orbstack.dev) (default), [Lima](https://lima-vm.io) or an
-Ubuntu machine you already have. SKILL.md also covers moving a sandbox from Lima to OrbStack.
+   | Agent | Command | Works in |
+   |---|---|---|
+   | `cc-sandbox` | `claude --dangerously-skip-permissions` | `/root/workspace` |
+   | `cdx-sandbox` | `codex --yolo` | `/root/workspace` |
+
+   Add an `[[agents]]` block for each further agent.
+2. You assign a task to an agent in the dashboard. The daemon runs it in its own tmux session.
+3. The agent reads `/root/workspace/AGENTS.md` (how to use the machine), then `<repo>/AGENTS.md` (your
+   project's role, goal and rules). It searches the shared memory, works in its own git worktree, and
+   records what it learned.
+4. The daemon updates itself hourly, but only while no agent is running a task.
+
+Agents run as root **without permission prompts**. That is why they get a separate machine. They can
+still use everything you give it: the shared folder, the GitHub key, `.env` and the browser's signed-in
+accounts. Share only what the agents need, and prefer a repo deploy key and dedicated accounts.
+
+## What agents get
+
+| Tool | Use |
+|---|---|
+| `claude`, `codex` | The agents themselves, logged in by you |
+| `browser-harness`, `browser-use` | Control a persistent Chromium; you sign in once and can watch over noVNC |
+| `memory` | Shared notes with semantic search (SQLite, optional local embeddings) |
+| `git`, `but` | GitHub over SSH, and the [GitButler](https://gitbutler.com) CLI for use inside worktrees |
+| `rtk` | [Compresses command output](https://github.com/rtk-ai/rtk) to save tokens, through hooks in both agents |
+| `node`, `python3`, `uv`, `wrangler` | Common toolchains |
+
+## Set up
+
+You need a TaskSquad account, Claude and/or Codex logins, a GitHub repo, and somewhere to run the
+sandbox: [OrbStack](https://orbstack.dev) (default), [Lima](https://lima-vm.io), or an Ubuntu 24.04+
+machine you already have.
+
+1. Install the skill globally for both agents:
+
+   ```bash
+   npx skills add xajik/tsq-sandbox-setup -g
+   ```
+2. Ask Claude Code or Codex to "set up a tsq sandbox", or follow [SKILL.md](SKILL.md) by hand.
+3. The agent stops when it needs you: to choose the platform, log in to Claude, Codex and the browser
+   accounts, add the GitHub key, and supply the agent ids and tokens.
+4. Assign a trivial task to each agent in the dashboard and check that it completes.
+
+## Daily use
+
+Run these as root in the sandbox:
+
+```bash
+systemctl status tsq                  # is the daemon running?
+journalctl -u tsq -f                  # daemon log
+tmux ls                               # running tasks
+tmux attach -t tsq-<id>               # watch one; detach with Ctrl-b d
+memory list --limit 20                # what agents recorded
+tail /var/log/tsq-autoupdate.log      # daemon updates
+```
+
+- **Change how agents behave:** edit `/root/workspace/AGENTS.md` for machine rules, or `<repo>/AGENTS.md`
+  for project rules.
+- **Add or change agents:** edit `config.toml`, then run `systemctl restart tsq` while no task is running.
+- **Watch the browser or sign in again:** open the viewer, see [SKILL.md step 6](SKILL.md#6-persistent-agent-browser).
+- **Move from Lima to OrbStack, or remove the sandbox:** see the end of [SKILL.md](SKILL.md).
+
+## Repository layout
+
+| Path | Content |
+|---|---|
+| `SKILL.md` | The full setup guide, step by step |
+| `scripts/` | Machine creation, browser, memory CLI, daemon wrapper and updater |
+| `systemd/` | Units for the daemon, its updater and the browser |
+| `templates/` | `AGENTS.md`, the daemon's `config.toml` and the Lima machine |
