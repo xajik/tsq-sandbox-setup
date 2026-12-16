@@ -52,11 +52,37 @@ the first use.
 | `sqlite3`, `python3` | `sqlite3` for read-only inspection of other databases (not `memory.db`). System Python is externally managed: use a venv or `uv`. |
 | `but` | GitButler CLI (skill `but`). Use it only inside your own worktree (see Git below). |
 | `rtk` | Output-compressing proxy; hooks rewrite shell commands to `rtk <cmd>` automatically. If output looks cut or altered, get the raw version with `rtk proxy <cmd>`. |
+| `droidsim` | Lightweight Android device, if installed (see Android below). |
 | `tmux`, `jq`, `curl`, `xvfb`, `x11vnc`, `noVNC`, `scrot`, `xdotool` | Helpers for the browser display. |
 | `skills` CLI | `npx skills add <repo> --skill <name> -g` installs more global skills. |
 
 Global skills live in `/root/.agents/skills` (shared by Claude and Codex; symlinked into
 `/root/.claude/skills`).
+
+## Android apps: use `droidsim` first
+
+Only if `command -v droidsim` finds it; otherwise report that no Android device is available. It runs
+APKs on the real Android framework without an emulator.
+
+```bash
+droidsim check app-debug.apk              # launch check: the app starts and stays up for 15 s
+S=$(droidsim start 5590)                  # adb device; every agent picks its own free port
+adb -s "$S" install -r app-debug.apk
+adb -s "$S" install -r app-debug-androidTest.apk
+adb -s "$S" shell am instrument -w <package>.test/androidx.test.runner.AndroidJUnitRunner
+ANDROID_SERIAL=$S ./gradlew connectedDebugAndroidTest      # or through Gradle
+droidsim run ctl dev5590 dump-views       # inspect the screen; the instance is dev<port>
+droidsim stop 5590                        # always stop it when you are done
+```
+
+- Always pass `adb -s <serial>`. Stop devices with `droidsim stop`, never `pkill`: others may be in use.
+- Good for launch checks, Compose UI tests, Room and logic tests.
+- **Not supported:** Google Play Services (Maps, fused location, Firebase that needs it), permission
+  dialogs, deep links, offline toggles, background lifecycle, WebView inside instrumented tests, camera.
+  Report these as "needs an emulator or a phone"; do not call them app bugs or mark them as passed.
+- The device shell knows only `pm`, `am`, `settings`, `getprop`, `wm`, `input`, `ls` and `echo`.
+- Do not quote its timings as app performance. A release still needs a check on a real device.
+- Full guide: https://gist.github.com/tajchert/ccc05e87d94c3ab19b3e986afd504d0a
 
 ## Cheap local intelligence (OMLX, optional)
 

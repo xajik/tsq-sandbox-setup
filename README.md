@@ -4,6 +4,22 @@ Agent skill (Claude Code and Codex) that builds a disposable Linux sandbox where
 [TaskSquad](https://tasksquad.ai) agents work unattended. The `tsq` daemon runs in the sandbox as a
 service, and starts Claude Code or Codex for each task you assign in the TaskSquad dashboard.
 
+## Installation
+
+You need a TaskSquad account, Claude and/or Codex logins, a GitHub repo, and somewhere to run the
+sandbox: [OrbStack](https://orbstack.dev) (default), [Lima](https://lima-vm.io), or an Ubuntu 24.04+
+machine you already have.
+
+1. Install the skill globally for both agents:
+
+   ```bash
+   npx skills add xajik/tsq-sandbox-setup -g
+   ```
+2. Ask Claude Code or Codex to "set up a tsq sandbox", or follow [SKILL.md](SKILL.md) by hand.
+3. The agent stops when it needs you: to choose the platform, log in to Claude, Codex and the browser
+   accounts, add the GitHub key, and supply the agent ids and tokens.
+4. Assign a trivial task to each agent in the dashboard and check that it completes.
+
 ## How it works with tsq agents
 
 ```
@@ -46,22 +62,7 @@ accounts. Share only what the agents need, and prefer a repo deploy key and dedi
 | `git`, `but` | GitHub over SSH, and the [GitButler](https://gitbutler.com) CLI for use inside worktrees |
 | `rtk` | [Compresses command output](https://github.com/rtk-ai/rtk) to save tokens, through hooks in both agents |
 | `node`, `python3`, `uv`, `wrangler` | Common toolchains |
-
-## Set up
-
-You need a TaskSquad account, Claude and/or Codex logins, a GitHub repo, and somewhere to run the
-sandbox: [OrbStack](https://orbstack.dev) (default), [Lima](https://lima-vm.io), or an Ubuntu 24.04+
-machine you already have.
-
-1. Install the skill globally for both agents:
-
-   ```bash
-   npx skills add xajik/tsq-sandbox-setup -g
-   ```
-2. Ask Claude Code or Codex to "set up a tsq sandbox", or follow [SKILL.md](SKILL.md) by hand.
-3. The agent stops when it needs you: to choose the platform, log in to Claude, Codex and the browser
-   accounts, add the GitHub key, and supply the agent ids and tokens.
-4. Assign a trivial task to each agent in the dashboard and check that it completes.
+| `droidsim` | Optional: a [lightweight Android device](https://gist.github.com/tajchert/ccc05e87d94c3ab19b3e986afd504d0a) without an emulator. Needs an x86_64 machine |
 
 ## Daily use
 
@@ -87,6 +88,6 @@ tail /var/log/tsq-autoupdate.log      # daemon updates
 | Path | Content |
 |---|---|
 | `SKILL.md` | The full setup guide, step by step |
-| `scripts/` | Machine creation, browser, memory CLI, daemon wrapper and updater |
+| `scripts/` | Machine creation, browser, memory CLI, Android device, daemon wrapper and updater |
 | `systemd/` | Units for the daemon, its updater and the browser |
 | `templates/` | `AGENTS.md`, the daemon's `config.toml` and the Lima machine |

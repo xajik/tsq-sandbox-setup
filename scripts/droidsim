@@ -1,0 +1,74 @@
+#!/bin/bash
+# Lightweight Android device (Android CLI "apksim"): no VM, no KVM. Linux x86_64 only.
+# Based on https://gist.github.com/tajchert/ccc05e87d94c3ab19b3e986afd504d0a
+#
+#   droidsim check app.apk [seconds]   launch check: passes if the app is still running after N s (15)
+#   droidsim start [port]              start a headless adb device, print its serial (default port 5584)
+#   droidsim stop [port]               stop it
+#   droidsim run <apksim args...>      raw apksim call, e.g. droidsim run ctl dev5584 dump-views
+#
+# Every agent uses its own port; the instance is named dev<port>.
+set -euo pipefail
+export ANDROID_CLI_APKSIM=1 ADB_MDNS=0 ADB_MDNS_OPENSCREEN=0
+die() { echo "droidsim: $*" >&2; exit 1; }
+usage() { sed -n '2,11s/^# \{0,1\}//p' "$0"; }
+
+apksim() { android --no-metrics apksim -- "$@"; }
+kill_tree() {   # android-cli -> apksim -> apksim_engine; killing only the parent leaves the engine running
+  local c
+  for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c"; done
+  kill "$1" 2>/dev/null || true
+}
+set_port() {
+  PORT="${1:-5584}"
+  [[ "$PORT" =~ ^[0-9]{4,5}$ ]] || die "invalid port: $PORT"
+  SERIAL="127.0.0.1:$PORT"; PIDFILE="$HOME/.apksim/droidsim-$PORT.pid"
+}
+running() { [ -s "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
+stop() {
+  adb disconnect "$SERIAL" >/dev/null 2>&1 || true
+  if running; then kill_tree "$(cat "$PIDFILE")"; fi
+  rm -f "$PIDFILE"
+}
+
+cmd="${1:-}"; [ $# -eq 0 ] || shift
+case "$cmd" in
+  check|start|run)
+    [ "$(uname -s) $(uname -m)" = "Linux x86_64" ] || die "apksim needs Linux x86_64, this is $(uname -s) $(uname -m)"
+    command -v android >/dev/null || die "Android CLI not installed (SKILL.md, step 3)" ;;
+esac
+case "$cmd" in
+  check)
+    [ -f "${1:-}" ] || die "usage: droidsim check app.apk [seconds]"
+    rc=0; apksim "$1" --headless --timeout "${2:-15}" --instance "check$$" || rc=$?
+    rm -rf "${HOME:?}/.apksim/run/check$$"
+    case "$rc" in
+      124) echo "OK: app started and stayed up" ;;
+      0) die "app exited before the timeout" ;;
+      1) die "app crashed" ;;
+      2) die "app could not start" ;;
+      3) die "app not responding (ANR)" ;;
+      *) die "apksim failed with exit code $rc" ;;
+    esac ;;
+  start)
+    set_port "${1:-}"
+    command -v adb >/dev/null || die "adb not installed"
+    running && die "port $PORT is in use by another agent or an earlier run; pick another port"
+    mkdir -p "${PIDFILE%/*}"
+    nohup android --no-metrics apksim -- adbd --port "$PORT" --headless --instance "dev$PORT" \
+      >"$PIDFILE.log" 2>&1 </dev/null &
+    echo $! >"$PIDFILE"
+    for _ in $(seq 1 150); do
+      running || break
+      adb connect "$SERIAL" >/dev/null 2>&1 || true
+      if [ "$(adb -s "$SERIAL" shell getprop ro.droidsim 2>/dev/null | tr -d '\r')" = 1 ]; then
+        echo "$SERIAL"; exit 0
+      fi
+      sleep 0.2
+    done
+    stop; die "device did not become ready, see $PIDFILE.log" ;;
+  stop) set_port "${1:-}"; stop ;;
+  run) apksim "$@" ;;
+  -h|--help|help) usage ;;
+  *) usage >&2; exit 1 ;;
+esac

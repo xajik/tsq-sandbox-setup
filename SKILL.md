@@ -19,6 +19,7 @@ Files in this skill (paths relative to the folder that holds this `SKILL.md`, ca
 | `scripts/tsq-autoupdate` | `/usr/local/bin/tsq-autoupdate` | Hourly updater: latest GitHub release, sha256 check, waits for idle agents, restarts, rolls back on failure |
 | `scripts/sandbox-browser` | `/usr/local/bin/sandbox-browser` | Persistent Chromium on CDP `:9222`, viewable over noVNC `:6080` |
 | `scripts/memory` | `/usr/local/bin/memory` | Shared agent memory CLI (SQLite + sqlite-vec, OMLX embeddings) |
+| `scripts/droidsim` | `/usr/local/bin/droidsim` | Optional: lightweight Android device for agents (x86_64 only) |
 | `systemd/sandbox-browser.service` | `/etc/systemd/system/` | Starts the browser at boot |
 | `systemd/tsq.service` | `/etc/systemd/system/` | The daemon |
 | `systemd/tsq-autoupdate.{service,timer}` | `/etc/systemd/system/` | Auto-update |
@@ -57,6 +58,10 @@ On OrbStack and Lima only `<host-folder>` is shared with the machine, as `/root/
 machine gets 8 GiB of memory (change it in `templates/lima.yaml`). Lima does not start
 machines at login unless you run `limactl autostart enable <machine>`. To replace a Lima sandbox with an
 OrbStack one, follow "Move from Lima to OrbStack" at the end.
+
+For Android app work, decide the CPU type now: droidsim (step 3) needs x86_64, and machines on Apple
+Silicon are ARM by default. `SANDBOX_ARCH=amd64` in front of `create-machine orbstack ...` creates an
+x86_64 machine, which is emulated and therefore slower.
 
 ## 2. System packages
 
@@ -98,6 +103,31 @@ but config metrics disable             # GitButler usage metrics; rtk telemetry 
 Both installers verify their download (GitButler: signature, rtk: sha256) and install the latest
 release; re-run them to update. To pin a version, set `GITBUTLER_VERSION=X.Y.Z` or `RTK_VERSION=vX.Y.Z`
 for the `sh` side of the pipe. The rtk hooks are added in step 4.
+
+### Android: droidsim (optional)
+
+droidsim is the `apksim` tool of Google's Android CLI. It runs an APK as a normal process on the real
+Android framework, with no emulator, VM or KVM. The
+[droidsim guide](https://gist.github.com/tajchert/ccc05e87d94c3ab19b3e986afd504d0a) reports about 0.5 GB
+of memory and about 1 s to start, against 4 GB and 10 s for an emulator. Install it only for Android
+projects, and only on **x86_64**: apksim does not support Linux on ARM.
+
+```bash
+if [ "$(uname -m)" = x86_64 ]; then
+  apt-get install -y adb
+  curl -fsSL https://dl.google.com/android/cli/latest/linux_x86_64/install.sh | bash
+  ln -sf /root/.local/bin/android /usr/local/bin/android
+  ANDROID_CLI_APKSIM=1 android --no-metrics update      # apksim pack: ~280 MB download, ~600 MB on disk
+  install -m 755 "$SKILL_DIR/scripts/droidsim" /usr/local/bin/droidsim
+  droidsim run version
+else
+  echo "droidsim skipped: needs x86_64, this is $(uname -m)"
+fi
+```
+
+Then test it with any debug APK: `droidsim check app.apk`. The guide's author measured it on a Mac, not
+on Linux, and it has no official documentation, so treat it as experimental. APKs with native code need
+x86_64 libraries. Building apps also needs the project's own JDK and Android SDK.
 
 ### Global skills (shared by Claude and Codex)
 
@@ -297,6 +327,7 @@ claude --version; codex --version; node --version; wrangler --version
 but --version; rtk --version; but config metrics; ls /root/.claude/skills/but/SKILL.md
 grep -l 'rtk hook' /root/.claude/settings.json /root/.codex/hooks.json     # expect both files
 curl -s localhost:9222/json/version | jq -r .Browser
+command -v droidsim && droidsim run version       # only if droidsim was installed
 systemctl is-enabled sandbox-browser; stat -c '%a %n' /root/.config/sandbox-vnc.pass     # enabled, 600
 ss -ltn | grep -E ':(5900|6080|9222) '  # 5900 and 9222 on localhost only; 6080 too, except on OrbStack
 loginctl show-user root -p Linger; ls -d /run/user/0      # Linger=yes
@@ -317,6 +348,8 @@ Then assign a trivial task to each agent in the TaskSquad dashboard and confirm 
   `/root/.config/sandbox-vnc.pass`, `/opt/agent-memory`, `/var/lib/agent-memory`, `/root/.tasksquad`.
 - rtk: `rtk init -g --uninstall; rtk init -g --codex --uninstall`, then delete `rtk` from
   `/root/.local/bin` and `/usr/local/bin`.
+- droidsim: delete `/usr/local/bin/{droidsim,android}`, `/root/.local/bin/android`, `/root/.android/cli`
+  and `/root/.apksim`.
 - GitButler: delete `but` from the same two folders, `/root/.agents/skills/but` and `/root/.claude/skills/but`.
 - GitHub: remove the machine's SSH/deploy key. Browser: sign out of the profile's accounts from the owner's side.
 - Whole machine (**host**): `orb delete <machine>` or `limactl delete --force <machine>`.

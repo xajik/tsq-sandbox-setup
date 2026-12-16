@@ -1,6 +1,7 @@
 #!/bin/bash
 # Create the sandbox machine. Runs on the HOST (macOS), not inside the machine.
 # Usage: create-machine [orbstack|lima|existing] <machine> <host-folder>
+# SANDBOX_ARCH=amd64 creates an x86_64 OrbStack machine on Apple Silicon (needed for droidsim).
 # Without a platform it shows a menu; without a terminal it stops and asks for one.
 set -euo pipefail
 die() { echo "create-machine: $*" >&2; exit 1; }
@@ -44,11 +45,12 @@ folder="$(cd "$2" && pwd -P)"
 case "$platform" in
   orbstack)
     command -v orb >/dev/null || die "OrbStack is not installed: brew install orbstack"
-    orb create --isolated --mount "$folder:/root/workspace" ubuntu "$machine"
+    orb create ${SANDBOX_ARCH:+--arch "$SANDBOX_ARCH"} --isolated --mount "$folder:/root/workspace" ubuntu "$machine"
     echo "root shell: orb -m $machine -u root bash"
     echo "viewer (after step 6): http://$machine.orb.local:6080/vnc.html"
     ;;
   lima)
+    [ -z "${SANDBOX_ARCH:-}" ] || die "SANDBOX_ARCH works with orbstack only"
     command -v limactl >/dev/null || die "Lima is not installed: brew install lima"
     template="$(cd "$(dirname "$0")/../templates" && pwd -P)/lima.yaml"
     limactl create --tty=false --name="$machine" --param "workspace=$folder" "$template"
