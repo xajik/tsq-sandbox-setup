@@ -196,6 +196,9 @@ ln -sfn AGENTS.md /root/workspace/CLAUDE.md     # Claude reads CLAUDE.md, Codex 
 ```
 
 An existing `AGENTS.md` is kept; `diff` it against the template to pick up template changes.
+Merge the **TaskSquad agent API** section into existing guides outside any
+`<!-- BEGIN TASKSQUAD … -->` and `<!-- END TASKSQUAD -->` markers. The daemon maintains
+the text between those markers in the agent's work directory.
 
 Then replace every `<...>` placeholder in it and add project-specific sections (accounts, approved
 infrastructure, email rules). Keep the business role and goal in `<repo>/AGENTS.md`, not here.
@@ -302,6 +305,23 @@ systemctl is-active tsq && journalctl -u tsq -n 30 --no-pager
 The unit runs as root in `/root/workspace` with `IS_SANDBOX=1` (lets Claude run with
 `--dangerously-skip-permissions` as root) and restarts on failure. Each task runs in a tmux session
 named `tsq-<id>`; watch one with `tmux attach -t tsq-<id>`.
+
+### Verify the TaskSquad agent API
+
+After the daemon is running, check the [agent commands](https://github.com/xajik/tasksquad/blob/main/packages/portal/src/docs/api/daemon-cli.md#agent-commands-inside-a-task-session)
+from a daemon-started task in `/root/workspace`. These checks create no project data.
+
+```bash
+tsq note list --limit 1
+tsq memory search "sandbox setup"
+tsq skill list
+```
+
+The daemon supplies `TSQ_AGENT_TOKEN` for the task. Never copy it into the shell, service
+configuration or logs. If the CLI reports a missing session, check how the task was launched.
+Use the examples in `templates/AGENTS.md` for project documents (`tsq note create`), durable
+facts (`tsq memory push` with local or global scope) and reusable procedures (`tsq skill push`).
+Keep the machine's SQLite `memory` CLI and global provider skills configured separately.
 
 ## 10. Daemon auto-update
 

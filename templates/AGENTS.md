@@ -7,11 +7,63 @@ and keep a record of every external change so it can be undone.
 
 - Project repo: `/root/workspace/<repo>` (clone of github.com/<owner>/<repo>). **Read
   `<repo>/AGENTS.md` first.** It holds the business role, goal and graph rules; this file only
-  describes the machine.
+  describes the machine and the TaskSquad tools available to you.
 - This folder is mounted from the owner's host, so files you write here appear there. Do not leave
   stray files, screenshots or scratch output here.
 - Secrets: `/root/workspace/.env` (git-ignored). Read it locally when needed. Never print, log,
   commit or paste values into reports, emails or posts.
+
+## TaskSquad agent API
+
+In a daemon-started task, run `tsq` from the configured work directory (`/root/workspace`).
+It uses `TSQ_AGENT_TOKEN` automatically until the session ends. Never print or copy it, pass
+agent or project IDs, or run `tsq login` to recover a missing session. Project writes are
+attributed to you. Keep credentials and personal data out of notes, memory and skills.
+
+### Project documents
+
+Save reports, plans and handoffs as **notes**. Search first and use the ID from the list to
+read a note. Each create makes a new document. Return its ID to the requester.
+
+```bash
+tsq note list --query "Release checklist" --limit 5
+tsq note get "$note_id"
+tsq note create --title "Release checklist" --tags release,qa --file "$report_path"
+```
+
+### Durable facts
+
+Search both scopes at task start. Use `global` for facts the whole project should know and
+`local` for directory-specific facts under `.tsq/memory/`. The workspace is host-mounted.
+The separate `memory` CLI below records machine activity and does not sync to TaskSquad.
+
+```bash
+tsq memory search "release process"
+tsq kb search "release process"   # if the project has a tsq/kb/ knowledge base
+tsq memory push --scope global --category preferences --title "Release conventions" --tags release --file "$fact_path"
+```
+
+Categories are `personal`, `preferences`, `structure`, `architecture` and `events`.
+Both note creation and memory push accept Markdown on stdin when you omit `--file`.
+
+### Reusable procedures
+
+Check existing skills before publishing a procedure. Use a `tsq-` name. Inspect the current
+version before updating it and preserve any supporting files. Pushing the same name replaces
+the entire skill. Choose one upload form.
+
+```bash
+tsq skill list
+tsq skill get tsq-release-check
+tsq skill push --name tsq-release-check --description "Verify a release before publishing" --file "$instructions_path"
+# For a skill with scripts or references, upload the complete folder or ZIP instead.
+tsq skill push ./tsq-release-check
+```
+
+For a bundle, include `name` and `description` in the root `SKILL.md` frontmatter.
+Hidden files are skipped and symlinks are rejected. Review the contents before uploading.
+
+For an image in a task reply, use `tsq send-image --task "$TSQ_TASK_ID" "$image_path" --caption "Release preview"`.
 
 ## Browser: use `browser-harness` first
 
