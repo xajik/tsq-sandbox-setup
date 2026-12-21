@@ -60,7 +60,7 @@ accounts. Share only what the agents need, and prefer a repo deploy key and dedi
 | `browser-harness`, `browser-use` | Control a persistent Chromium; you sign in once and can watch over noVNC |
 | `memory` | Shared notes with semantic search (SQLite, optional local embeddings) |
 | `git`, `but` | GitHub over SSH, and the [GitButler](https://gitbutler.com) CLI for use inside worktrees |
-| `rtk` | [Compresses command output](https://github.com/rtk-ai/rtk) to save tokens, through hooks in both agents |
+| `rtk` | [Compresses command output](https://github.com/rtk-ai/rtk) to save tokens, through a hook in Claude Code; Codex calls it directly |
 | `node`, `python3`, `uv`, `wrangler` | Common toolchains |
 | `droidsim` | Optional: a [lightweight Android device](https://gist.github.com/tajchert/ccc05e87d94c3ab19b3e986afd504d0a) without an emulator. Needs an x86_64 machine |
 

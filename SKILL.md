@@ -159,13 +159,16 @@ jq '.skipDangerousModePermissionPrompt = true' "$f" > "$f.tmp" && mv "$f.tmp" "$
 # Codex: trust the workspace (once: a duplicate table makes config.toml invalid)
 grep -qsF '[projects."/root/workspace"]' /root/.codex/config.toml ||
   printf '\n[projects."/root/workspace"]\ntrust_level = "trusted"\n' >> /root/.codex/config.toml
-# rtk: PreToolUse hooks + RTK.md for both agents
+# rtk: PreToolUse hook + RTK.md for Claude Code only
 rtk init -g --agent claude --auto-patch
-rtk init -g --codex
+# Codex gets no rtk hook: it asks a person to trust every new hook before its first prompt, which
+# stalls an unattended task. Remove one left by an older version of this skill.
+if grep -qs 'rtk hook codex' /root/.codex/hooks.json; then rtk init -g --codex --uninstall; fi
 ```
 
-**Owner:** start `codex` once more and approve the rtk hook if it asks (or through `/hooks`). Codex can
-skip hooks that were never trusted, and unattended runs cannot answer the prompt.
+Codex runs `rtk <cmd>` itself when it wants compressed output; `AGENTS.md` tells it how. Do not
+answer a hook-trust prompt with `--dangerously-bypass-hook-trust`: that would also run any hook a
+task writes into the workspace.
 
 ## 5. GitHub access and the workspace
 
@@ -345,7 +348,8 @@ come up. Log: `/var/log/tsq-autoupdate.log`. Override the release repo with `TSQ
 tsq --version; systemctl is-active tsq; systemctl list-timers tsq-autoupdate.timer --no-pager
 claude --version; codex --version; node --version; wrangler --version
 but --version; rtk --version; but config metrics; ls /root/.claude/skills/but/SKILL.md
-grep -l 'rtk hook' /root/.claude/settings.json /root/.codex/hooks.json     # expect both files
+grep -l 'rtk hook' /root/.claude/settings.json                 # expect the file
+! grep -qs 'rtk hook' /root/.codex/hooks.json                  # expect no Codex hook (trust stalls tasks)
 curl -s localhost:9222/json/version | jq -r .Browser
 command -v droidsim && droidsim run version       # only if droidsim was installed
 systemctl is-enabled sandbox-browser; stat -c '%a %n' /root/.config/sandbox-vnc.pass     # enabled, 600

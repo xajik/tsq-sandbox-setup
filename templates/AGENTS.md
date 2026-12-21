@@ -103,7 +103,7 @@ the first use.
 | `memory` | Shared memory DB CLI (see below). |
 | `sqlite3`, `python3` | `sqlite3` for read-only inspection of other databases (not `memory.db`). System Python is externally managed: use a venv or `uv`. |
 | `but` | GitButler CLI (skill `but`). Use it only inside your own worktree (see Git below). |
-| `rtk` | Output-compressing proxy; hooks rewrite shell commands to `rtk <cmd>` automatically. If output looks cut or altered, get the raw version with `rtk proxy <cmd>`. |
+| `rtk` | Output-compressing proxy. In Claude Code a hook rewrites shell commands to `rtk <cmd>` automatically; in Codex there is no hook, so prefix long-output commands (`rtk git log`, `rtk ls`) yourself. If output looks cut or altered, get the raw version with `rtk proxy <cmd>`. |
 | `droidsim` | Lightweight Android device, if installed (see Android below). |
 | `tmux`, `jq`, `curl`, `xvfb`, `x11vnc`, `noVNC`, `scrot`, `xdotool` | Helpers for the browser display. |
 | `skills` CLI | `npx skills add <repo> --skill <name> -g` installs more global skills. |
