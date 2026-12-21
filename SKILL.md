@@ -71,7 +71,7 @@ apt-get update
 apt-get install -y git openssh-client curl jq unzip tmux sudo build-essential \
   sqlite3 python3 python3-venv python3-pip nodejs npm \
   dbus-user-session gnome-keyring libsecret-tools \
-  xvfb openbox x11vnc novnc websockify xterm x11-utils xdotool xclip scrot \
+  xvfb openbox x11vnc novnc websockify xterm x11-utils wmctrl at-spi2-core xdotool xclip scrot \
   fonts-liberation fonts-noto-color-emoji fonts-ipafont-gothic fonts-wqy-zenhei fonts-freefont-ttf
 node --version   # must be v22+; if older, install Node 22 from NodeSource instead of the distro package
 ```
@@ -79,7 +79,7 @@ node --version   # must be v22+; if older, install Node 22 from NodeSource inste
 ## 3. Agent CLIs and the browser runtime
 
 ```bash
-npm install -g @anthropic-ai/claude-code @openai/codex playwright skills wrangler
+npm install -g @anthropic-ai/claude-code @openai/codex playwright skills wrangler @avifen/computer-use-linux
 # Chromium for agents (Playwright build) in a shared path
 PLAYWRIGHT_BROWSERS_PATH=/opt/pw npx playwright install --with-deps chromium
 ln -sf "$(ls -d /opt/pw/chromium-*/chrome-linux*/chrome | head -1)" /usr/local/bin/chromium
@@ -133,6 +133,7 @@ x86_64 libraries. Building apps also needs the project's own JDK and Android SDK
 
 ```bash
 npx skills add browser-use/browser-harness -g -y
+npx skills add agent-sh/computer-use-linux --skill computer-use-linux -g -y
 npx skills add cloudflare/skills -g -y          # only if the project uses Cloudflare
 but skill install --global --path '~/.agents/skills/but'   # without it, every `but` call nags agents to install it
 # skills land in /root/.agents/skills; make them visible to Claude Code too:
@@ -232,6 +233,23 @@ Agents attach with `BU_CDP_URL=http://localhost:9222 browser-harness`. Agents mu
 passwords; they report login walls instead.
 
 Check: `curl -s localhost:9222/json/version | jq -r .Browser`.
+
+### Linux desktop control (default)
+
+Register [computer-use-linux](https://github.com/agent-sh/computer-use-linux) for both agents
+inside the machine. Each client launches its own stdio server on the existing Openbox display.
+No extra listener or desktop is needed. Keep existing registrations on re-runs.
+
+```bash
+claude mcp get computer-use-linux >/dev/null 2>&1 ||
+  claude mcp add --scope user computer-use-linux -- env DISPLAY=:99 XDG_SESSION_TYPE=x11 computer-use-linux mcp
+codex mcp get computer-use-linux >/dev/null 2>&1 ||
+  codex mcp add computer-use-linux -- env DISPLAY=:99 XDG_SESSION_TYPE=x11 computer-use-linux mcp
+```
+
+If the window list is empty, check `systemctl status sandbox-browser` and
+`DISPLAY=:99 wmctrl -l`. Accessibility trees depend on the app and session bus. Verify
+window targeting and screenshots separately if AT-SPI is unavailable.
 
 ## 7. Cheap local LLM via OMLX (optional)
 
@@ -351,6 +369,9 @@ but --version; rtk --version; but config metrics; ls /root/.claude/skills/but/SK
 grep -l 'rtk hook' /root/.claude/settings.json                 # expect the file
 ! grep -qs 'rtk hook' /root/.codex/hooks.json                  # expect no Codex hook (trust stalls tasks)
 curl -s localhost:9222/json/version | jq -r .Browser
+claude mcp get computer-use-linux && codex mcp get computer-use-linux
+DISPLAY=:99 XDG_SESSION_TYPE=x11 computer-use-linux doctor | jq .readiness
+DISPLAY=:99 XDG_SESSION_TYPE=x11 computer-use-linux windows   # expect Chromium
 command -v droidsim && droidsim run version       # only if droidsim was installed
 systemctl is-enabled sandbox-browser; stat -c '%a %n' /root/.config/sandbox-vnc.pass     # enabled, 600
 ss -ltn | grep -E ':(5900|6080|9222) '  # 5900 and 9222 on localhost only; 6080 too, except on OrbStack
@@ -361,7 +382,8 @@ ls -l /root/workspace/AGENTS.md /root/workspace/CLAUDE.md; stat -c '%a %n' /root
 ```
 
 Reboot the machine once and repeat these checks: the browser and the daemon must come back by themselves.
-Then assign a trivial task to each agent in the TaskSquad dashboard and confirm it completes.
+Then ask each agent in TaskSquad to use the computer-use-linux MCP tool `list_windows` and
+confirm it finds Chromium without changing focus.
 
 ## 12. Undo
 
@@ -374,6 +396,9 @@ Then assign a trivial task to each agent in the TaskSquad dashboard and confirm 
   `/root/.local/bin` and `/usr/local/bin`.
 - droidsim: delete `/usr/local/bin/{droidsim,android}`, `/root/.local/bin/android`, `/root/.android/cli`
   and `/root/.apksim`.
+- Desktop control: run `claude mcp remove --scope user computer-use-linux`,
+  `codex mcp remove computer-use-linux` and `npm uninstall -g @avifen/computer-use-linux`.
+  Remove the `computer-use-linux` skill from `/root/.claude/skills` and `/root/.agents/skills`.
 - GitButler: delete `but` from the same two folders, `/root/.agents/skills/but` and `/root/.claude/skills/but`.
 - GitHub: remove the machine's SSH/deploy key. Browser: sign out of the profile's accounts from the owner's side.
 - Whole machine (**host**): `orb delete <machine>` or `limactl delete --force <machine>`.

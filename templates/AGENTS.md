@@ -90,11 +90,31 @@ the first use.
   login wall, 2FA or CAPTCHA, stop and report it instead of bypassing it.
 - Do not close tabs you did not open, and do not sign out of any account.
 
+## Linux desktop control
+
+Use `computer-use-linux` for native apps and system dialogs on the shared Xvfb desktop.
+Keep using `browser-harness` first for web pages. Both Claude Code and Codex have the
+stdio MCP server and the skill at `/root/.agents/skills/computer-use-linux/SKILL.md`.
+
+1. Use `list_windows` to identify your target. Inspect it with `get_app_state` or a
+   window-specific `screenshot` if the app exposes no accessibility tree.
+2. Target the window by ID, check focus before typing and verify each action with
+   `screenshot_after`. Stop if another agent or the owner is using the target.
+3. Keep screenshots private. The same password, login and CAPTCHA rules apply here.
+
+For diagnostics in a shell, select the sandbox display explicitly.
+
+```bash
+DISPLAY=:99 XDG_SESSION_TYPE=x11 computer-use-linux doctor | jq .readiness
+DISPLAY=:99 XDG_SESSION_TYPE=x11 computer-use-linux windows
+```
+
 ## Tools installed
 
 | Tool | Notes |
 |---|---|
 | `browser-harness`, `browser-use`, `uv` | Browser control over CDP (see above). |
+| `computer-use-linux` | Native desktop control via MCP and CLI diagnostics on display `:99`. |
 | Chromium | Playwright build at `/usr/local/bin/chromium`; browsers in `/opt/pw`. |
 | `claude`, `codex` | Claude Code and Codex, both logged in. Run via `tsq`, not by hand, unless asked. |
 | `tsq` | TaskSquad daemon, systemd unit `tsq` (via `/usr/local/bin/tsq-kr`, a keyring wrapper), auto-updated hourly by `tsq-autoupdate.timer`. Do not stop or reconfigure it. |

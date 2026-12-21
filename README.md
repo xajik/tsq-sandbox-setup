@@ -57,6 +57,7 @@ accounts. Share only what the agents need, and prefer a repo deploy key and dedi
 | Tool | Use |
 |---|---|
 | `claude`, `codex` | The agents themselves, logged in by you |
+| [computer-use-linux](https://github.com/agent-sh/computer-use-linux) | Desktop control on Xvfb for Claude Code and Codex, with CLI, MCP server and skill installed by default |
 | `browser-harness`, `browser-use` | Control a persistent Chromium; you sign in once and can watch over noVNC |
 | `memory` | Shared notes with semantic search (SQLite, optional local embeddings) |
 | `git`, `but` | GitHub over SSH, and the [GitButler](https://gitbutler.com) CLI for use inside worktrees |
