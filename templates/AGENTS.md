@@ -29,58 +29,17 @@ wrangler whoami                                        # Cloudflare CLI
 curl -s localhost:9222/json/version | jq -r .Browser   # agent browser is up
 ```
 
-Fix each gap in this order, and check again after each fix:
-
-1. **Business mailbox first.** Sign in to the mailbox from the secrets file in the agent browser
-   (`browser-harness`, see below). It receives the verification codes, magic links and password
-   resets for the other accounts. If the provider offers "Sign in with Google", use it with this mailbox.
-2. **GitHub over SSH with this machine's own key.** Do not depend on a key forwarded from the
-   owner's computer (`SSH_AUTH_SOCK`): it is often absent, and the `IdentitiesOnly yes` line below
-   makes ssh ignore it anyway.
-   ```bash
-   test -f /root/.ssh/id_ed25519_github || ssh-keygen -q -t ed25519 -N '' -C "<machine>-sandbox" -f /root/.ssh/id_ed25519_github
-   grep -qsF id_ed25519_github /root/.ssh/config || printf '\nHost github.com\n  IdentityFile /root/.ssh/id_ed25519_github\n  IdentitiesOnly yes\n' >> /root/.ssh/config
-   chmod 600 /root/.ssh/config
-   cat /root/.ssh/id_ed25519_github.pub                # a public key: safe to read and paste
-   ```
-   Sign in to GitHub in the agent browser and add that public key at
-   `https://github.com/settings/ssh/new`, titled `<machine>-sandbox`. Then `ssh -T git@github.com`.
-3. **GitHub CLI.** If `gh` is missing, install it from GitHub's apt repository:
-   ```bash
-   install -d -m 755 /etc/apt/keyrings
-   curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli-archive-keyring.gpg
-   chmod 644 /etc/apt/keyrings/githubcli-archive-keyring.gpg
-   echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list
-   apt-get update && apt-get install -y gh
-   ```
-   Then sign in with the device flow. `gh` shows the code only in a terminal and waits until you
-   approve, so run it in its own tmux session:
-   ```bash
-   tmux new-session -d -s gh-login 'BROWSER=true gh auth login --hostname github.com --git-protocol ssh --web --skip-ssh-key'
-   sleep 5; tmux capture-pane -p -t gh-login | grep -o '[A-Z0-9]\{4\}-[A-Z0-9]\{4\}'   # the one-time code
-   tmux send-keys -t gh-login Enter                     # gh starts waiting for your approval
-   ```
-   Open `https://github.com/login/device` in the agent browser, where GitHub is signed in, enter
-   the code and authorize. Check with `gh auth status`, then `tmux kill-session -t gh-login` if it
-   is still open.
-4. **Repositories.** Clone what the task needs over SSH into `/root/workspace` if it is not there
-   yet: `git clone git@github.com:OWNER/REPO.git`. Use SSH remotes, not HTTPS with a password.
-5. **Cloudflare.** Sign in to `https://dash.cloudflare.com` in the agent browser. Then start
-   wrangler's login in the background and open the URL it prints in the agent browser:
-   ```bash
-   wrangler login --browser=false </dev/null >/tmp/wrangler-login.log 2>&1 &
-   sleep 3; grep -o 'https://dash.cloudflare.com/oauth2/auth[^ ]*' /tmp/wrangler-login.log
-   ```
-   Allow access. The callback goes to `localhost:8976` on this machine, where wrangler is
-   listening. Check with `wrangler whoami`, then `rm /tmp/wrangler-login.log`.
-6. **Any other service.** Sign in the same way with the logins from the secrets file, in the agent
-   browser. Install any missing tool with `apt-get`, `npm -g` or `uv tool`.
+Follow the **`missing-access`** skill (`/root/.agents/skills/missing-access/SKILL.md`) to fix
+each gap. In short: sign in to the business mailbox from the secrets file first, since it receives
+the codes for every other account. Then use the agent browser and root on Linux to sign in, add this
+machine's own SSH key to GitHub (never a key forwarded from the owner's computer), install and log in
+`gh`, `wrangler` or any other CLI, create the API tokens you need, and clone repos over SSH.
 
 Rules for logins:
 
 - Type a credential only into the official sign-in page of the service it belongs to, in the agent
-  browser or that service's own CLI. Never put it in a shell command line, a URL, a file, a note,
-  memory, a report or a screenshot you share.
+  browser or that service's own CLI. Never put it in a shell command line, a URL, a note, memory, a
+  report or a screenshot you share. A token you create goes only into `/root/workspace/.env`.
 - A code sent to the business mailbox is yours to read and use. If a sign-in needs a phone, an
   authenticator app, a hardware key or a CAPTCHA, stop and report it. Never use a CAPTCHA-solving
   service or work around one.
@@ -198,9 +157,9 @@ DISPLAY=:99 XDG_SESSION_TYPE=x11 computer-use-linux windows
 | Chromium | Playwright build at `/usr/local/bin/chromium`; browsers in `/opt/pw`. |
 | `claude`, `codex` | Claude Code and Codex, both logged in. Run via `tsq`, not by hand, unless asked. |
 | `tsq` | TaskSquad daemon, systemd unit `tsq` (via `/usr/local/bin/tsq-kr`, a keyring wrapper), auto-updated hourly by `tsq-autoupdate.timer`. Do not stop or reconfigure it. |
-| `git`, `ssh` | GitHub over SSH with this machine's own key, `/root/.ssh/id_ed25519_github`. If GitHub refuses it, add it yourself (see **Access**). |
-| `gh` | GitHub CLI. If it is missing, install it and sign in yourself (see **Access**). |
-| `node` 22, `npm`, `npx`, `wrangler` | JS toolchain and Cloudflare CLI. If `wrangler whoami` says you are signed out, run `wrangler login` yourself (see **Access**). |
+| `git`, `ssh` | GitHub over SSH with this machine's own key, `/root/.ssh/id_ed25519_github`. If GitHub refuses it, add it yourself (skill `missing-access`). |
+| `gh` | GitHub CLI. If it is missing, install it and sign in yourself (skill `missing-access`). |
+| `node` 22, `npm`, `npx`, `wrangler` | JS toolchain and Cloudflare CLI. If `wrangler whoami` says you are signed out, log in yourself (skill `missing-access`). |
 | `memory` | Shared memory DB CLI (see below). |
 | `sqlite3`, `python3` | `sqlite3` for read-only inspection of other databases (not `memory.db`). System Python is externally managed: use a venv or `uv`. |
 | `but` | GitButler CLI (skill `but`). Use it only inside your own worktree (see Git below). |

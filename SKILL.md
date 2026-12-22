@@ -25,6 +25,7 @@ Files in this skill (paths relative to the folder that holds this `SKILL.md`, ca
 | `systemd/tsq-autoupdate.{service,timer}` | `/etc/systemd/system/` | Auto-update |
 | `templates/config.toml.example` | `/root/.tasksquad/config.toml` | Daemon agents (ids + tokens) |
 | `templates/AGENTS.md` | `/root/workspace/AGENTS.md` | Common machine guide for every agent |
+| `skills/missing-access/SKILL.md` | `/root/.agents/skills/missing-access` | How agents fix missing logins, keys, CLIs and tokens themselves with the browser and Linux |
 
 Placeholders: `<machine>` machine name, `<host-folder>` owner's folder mounted as `/root/workspace`,
 `<owner>/<repo>` project repo. Run every step as root inside the machine unless marked **host** or
@@ -137,6 +138,7 @@ x86_64 libraries. Building apps also needs the project's own JDK and Android SDK
 ```bash
 npx skills add browser-use/browser-harness -g -y
 npx skills add agent-sh/computer-use-linux --skill computer-use-linux -g -y
+npx skills add xajik/tsq-sandbox-setup --full-depth --skill missing-access -g -y   # agents fix their own access
 npx skills add cloudflare/skills -g -y          # only if the project uses Cloudflare
 but skill install --global --path '~/.agents/skills/but'   # without it, every `but` call nags agents to install it
 # skills land in /root/.agents/skills; make them visible to Claude Code too:

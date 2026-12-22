@@ -19,7 +19,8 @@ machine you already have.
 3. The agent stops when it needs you: to choose the platform, log in to Claude and Codex, supply the
    agent ids and tokens, and put the account logins (at least the business mailbox) in
    `/root/workspace/.env`. Sandbox agents use those logins to sign in to GitHub, Cloudflare and other
-   accounts themselves, add the machine's SSH key and install missing CLIs (see `AGENTS.md` **Access**).
+   accounts themselves, add the machine's SSH key and install missing CLIs (see `AGENTS.md` **Access**
+   and the [`missing-access`](skills/missing-access/SKILL.md) skill).
 4. Assign a trivial task to each agent in the dashboard and check that it completes.
 
 ## How it works with tsq agents

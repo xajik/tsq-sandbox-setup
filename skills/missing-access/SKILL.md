@@ -1,0 +1,186 @@
+---
+name: missing-access
+description: Get past missing access in a TaskSquad sandbox by fixing it yourself with the agent browser and root on Linux before reporting anything. Use when a sign-in page, "Permission denied (publickey)", "not authenticated", "command not found", a missing repo, an expired session or a refused API call stops a task.
+---
+
+# Missing access: fix it yourself first
+
+You run unattended as root in a disposable Ubuntu sandbox with a persistent, signed-in browser. When
+access is missing, **always try to fix it yourself the first time**. A login wall, a refused key, a
+signed-out CLI or a missing tool is a task step, not a blocker. Report only after you tried, and name
+the step that failed.
+
+You have two levers:
+
+- **The browser.** `browser-harness` on `http://localhost:9222`, with the persistent profile
+  `/root/.config/sandbox-chrome`. Use it to sign in, read verification codes in the mailbox, approve
+  device codes and OAuth screens, add SSH keys and create API tokens in dashboards. Read its skill
+  (`/root/.agents/skills/browser-harness/SKILL.md`) before the first use.
+- **Linux.** Root, `apt-get`, `npm -g`, `uv tool`, `curl`, `tmux`, `ssh-keygen`. Use it to install any
+  missing tool, generate keys and run CLI logins. Use `computer-use-linux` on display `:99` only for
+  native windows the browser cannot reach.
+
+## 1. Name what is missing
+
+Read the exact error, then put it in one class:
+
+| Symptom | Class | Go to |
+|---|---|---|
+| `command not found`, missing package | Tool | 4a |
+| `Permission denied (publickey)`, `Repository not found` over SSH | SSH key | 4c |
+| `gh auth status` fails, `wrangler whoami` says signed out, CLI asks to `login` | CLI session | 4d, 4e, 4f |
+| Sign-in page, "session expired", redirect to `/login` | Web session | 4b, then the service |
+| HTTP 401/403 from an API, missing token | API token | 4g |
+| A repo, file or folder you were told exists is absent | Missing resource | 4h |
+| `403` inside an org or project, "ask an admin" | Permission someone else grants | 5 |
+| `NXDOMAIN`, timeouts | Network or not deployed | Check with `dig`/`curl` from the shell before blaming access |
+
+## 2. Take stock of what you already have
+
+```bash
+ls -a /root/workspace                       # secrets files: .env, secret.ini, ... (names only)
+grep -o '^[A-Za-z_][A-Za-z0-9_.-]*' /root/workspace/.env 2>/dev/null   # key names only, never values
+memory search "access" -k 5                 # what earlier agents fixed on this machine
+tsq memory search "access"                  # what the project knows
+ssh -T git@github.com 2>&1 | head -1
+command -v gh && gh auth status
+wrangler whoami
+curl -s localhost:9222/json/version | jq -r .Browser
+```
+
+Read a secrets value only into the place that needs it. Never `cat` a secrets file into your output.
+Open the service's site in the agent browser before you sign in: the session may already be there.
+
+## 3. Rules that always hold
+
+- Type a credential only into the official sign-in page of its own service, in the agent browser,
+  or into that service's own CLI prompt. Never into a shell command line, a URL, a note, memory, a
+  report, a commit or a screenshot you share.
+- A token or key you create goes into `/root/workspace/.env` (`chmod 600`) under a clear name, and
+  nowhere else. Name the variable in your report, never its value.
+- Codes and magic links sent to the business mailbox are yours to use. A phone, an authenticator
+  app, a hardware key or a CAPTCHA is not: stop and report (step 5). Never use a CAPTCHA-solving
+  service or work around one.
+- Keep accounts as you found them. Do not change passwords, recovery details, 2FA, billing or
+  plans, and do not sign out of anything. Anything that costs money needs the owner's approval.
+- Use the sandbox's own SSH key, never a key forwarded from the owner's computer (`SSH_AUTH_SOCK`).
+
+## 4. Recipes
+
+### 4a. Install a missing tool
+
+Prefer the distribution or the vendor's official package source, then the language package manager:
+
+```bash
+apt-get update && apt-get install -y <package>      # system tools
+npm install -g <package>                            # JS CLIs
+uv tool install <package>                           # Python CLIs (system Python is externally managed)
+```
+
+For a vendor binary, download it from the vendor's own release page and check its published
+checksum before installing it to `/usr/local/bin`. Record what you installed.
+
+### 4b. The business mailbox (do this first)
+
+Sign in to the mailbox from the secrets file in the agent browser. It receives verification codes,
+magic links and password resets for the other accounts. Leave its tab open. If another service offers
+"Sign in with Google" and the mailbox is a Google account, use that.
+
+### 4c. GitHub over SSH
+
+```bash
+test -f /root/.ssh/id_ed25519_github || ssh-keygen -q -t ed25519 -N '' -C "$(hostname)-sandbox" -f /root/.ssh/id_ed25519_github
+grep -qsF id_ed25519_github /root/.ssh/config || printf '\nHost github.com\n  IdentityFile /root/.ssh/id_ed25519_github\n  IdentitiesOnly yes\n' >> /root/.ssh/config
+chmod 600 /root/.ssh/config
+cat /root/.ssh/id_ed25519_github.pub      # a public key: safe to read and paste
+```
+
+In the agent browser, sign in to GitHub (the mailbox gets any device-verification code). Open
+`https://github.com/settings/ssh/new`, title the key `<hostname>-sandbox`, paste it and save. Check
+with `ssh -T git@github.com` (want `Hi <user>!`). Use `git@github.com:` remotes, not HTTPS.
+
+### 4d. GitHub CLI (`gh`)
+
+Install it if `command -v gh` finds nothing:
+
+```bash
+install -d -m 755 /etc/apt/keyrings
+curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli-archive-keyring.gpg
+chmod 644 /etc/apt/keyrings/githubcli-archive-keyring.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list
+apt-get update && apt-get install -y gh
+```
+
+`gh` shows its device code only in a terminal and waits for approval, so run it in tmux:
+
+```bash
+tmux new-session -d -s gh-login 'BROWSER=true gh auth login --hostname github.com --git-protocol ssh --web --skip-ssh-key'
+sleep 5; tmux capture-pane -p -t gh-login | grep -o '[A-Z0-9]\{4\}-[A-Z0-9]\{4\}'   # the one-time code
+tmux send-keys -t gh-login Enter
+```
+
+Open `https://github.com/login/device` in the agent browser, enter the code and authorize. Check with
+`gh auth status`, then `tmux kill-session -t gh-login` if it is still open.
+
+### 4e. Cloudflare (`wrangler`)
+
+Sign in to `https://dash.cloudflare.com` in the agent browser first. Then:
+
+```bash
+wrangler login --browser=false </dev/null >/tmp/wrangler-login.log 2>&1 &
+sleep 3; grep -o 'https://dash.cloudflare.com/oauth2/auth[^ ]*' /tmp/wrangler-login.log
+```
+
+Open that URL in the agent browser and allow access. The callback goes to `localhost:8976` on this
+machine, where wrangler waits. Check with `wrangler whoami`, then `rm /tmp/wrangler-login.log`.
+
+### 4f. Any other CLI that wants a login
+
+Most CLIs use one of three flows. Each works here, because the browser runs on the same machine:
+
+- **Device code** (prints a code and a URL): run the CLI in tmux, read the code with
+  `tmux capture-pane`, enter it at the URL in the agent browser.
+- **Localhost callback** (prints an authorize URL and listens on a local port): run it in the
+  background with output to a temp file, open the URL in the agent browser, approve.
+- **Token paste**: create the token in the service's dashboard (4g), then give it to the CLI through
+  its own prompt or an environment variable read from `.env`, never as a command-line argument.
+
+If a CLI insists on a terminal, run it in tmux and drive it with `tmux send-keys`.
+
+### 4g. API tokens
+
+Sign in to the service's dashboard in the agent browser, open its API tokens page and create a token
+with the **smallest scope and shortest expiry** the task needs. Copy it from the page through
+`browser-harness` straight into `/root/workspace/.env` without printing it, for example by having
+the harness script append `NAME=value` to the file. Load it with `set -a; . /root/workspace/.env; set +a`
+in the command that needs it.
+
+### 4h. A missing repo, file or folder
+
+Search before you conclude it is gone: `ls /root/workspace`, `find /root -maxdepth 3 -name '<name>*'`,
+`memory search`, `tsq note list --query`, `tsq memory search`. A repo you can reach over SSH can just
+be cloned into `/root/workspace`. Ask for it only if none of these find it.
+
+## 5. When you really are stuck
+
+Stop and report only for what this machine cannot do by itself:
+
+- 2FA through a phone, an authenticator app or a hardware key, or a CAPTCHA
+- a permission only someone else can grant (org admin, project owner, customer)
+- anything that costs money, or a new paid plan or resource
+- a credential that is not in the secrets file and cannot be recovered through the mailbox
+
+Make the report one concrete ask: what you need, which steps you tried and the exact error from the
+step that failed. Keep going with the parts of the task that do not need this access.
+
+## 6. Record what you fixed
+
+After each fix, without secret values:
+
+```bash
+memory add "GitHub SSH key added for $(hostname)-sandbox; undo: delete it at github.com/settings/keys" --kind work --tags access
+```
+
+Add the same line, with how to undo it, to `/root/workspace/SANDBOX.md`. Push one `global` tsq
+memory (`--category structure`) saying which access now works and where tokens live (by variable
+name), so the next agent does not repeat the work.
