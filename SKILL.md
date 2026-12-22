@@ -18,6 +18,7 @@ Files in this skill (paths relative to the folder that holds this `SKILL.md`, ca
 | `scripts/tsq-kr` | `/usr/local/bin/tsq-kr` | Runs tsq inside a private D-Bus session with an unlocked gnome-keyring (tsq stores credentials in the keyring) |
 | `scripts/tsq-autoupdate` | `/usr/local/bin/tsq-autoupdate` | Hourly updater: latest GitHub release, sha256 check, waits for idle agents, restarts, rolls back on failure |
 | `scripts/sandbox-browser` | `/usr/local/bin/sandbox-browser` | Persistent Chromium on CDP `:9222`, viewable over noVNC `:6080` |
+| `scripts/configure-omlx` | `/usr/local/bin/configure-omlx` | Checks OMLX access from inside the machine and records it in `AGENTS.md` |
 | `scripts/memory` | `/usr/local/bin/memory` | Shared agent memory CLI (SQLite + sqlite-vec, OMLX embeddings) |
 | `scripts/droidsim` | `/usr/local/bin/droidsim` | Optional: lightweight Android device for agents (x86_64 only) |
 | `systemd/sandbox-browser.service` | `/etc/systemd/system/` | Starts the browser at boot |
@@ -35,7 +36,7 @@ Placeholders: `<machine>` machine name, `<host-folder>` owner's folder mounted a
 ## Rules while setting up
 
 - Never print, commit or paste tokens, passwords or `.env` values. Files holding them are mode 600.
-- Steps marked **owner** need a human (provider logins for Claude/Codex, 2FA on a phone, CAPTCHAs):
+- Steps marked **owner** need a human (for example the provider logins for Claude/Codex):
   stop and ask. GitHub, Cloudflare and other web accounts are not owner steps: once the owner puts
   the account logins in the secrets file (step 5), the agents sign in and add their own keys, as
   `AGENTS.md` **Access** describes.
@@ -209,8 +210,9 @@ grep -qsxF /secrets.env .gitignore || printf '# TaskSquad sandbox secrets\n/secr
 
 Besides API keys, add the logins the agents may use, at least the business mailbox: it receives the verification codes
 for every other account. Use plain names such as `MAIL_ADDRESS`/`MAIL_PASSWORD` and
-`GITHUB_USERNAME`/`GITHUB_PASSWORD`. Prefer accounts whose 2FA codes go to that mailbox: agents
-cannot complete phone, authenticator-app or hardware-key 2FA, nor CAPTCHAs. A project whose tooling
+`GITHUB_USERNAME`/`GITHUB_PASSWORD`. Prefer accounts whose 2FA codes go to that mailbox. For
+authenticator-app 2FA, add the TOTP secret (`GITHUB_TOTP_SECRET`) or backup codes, so agents can finish
+the sign-in alone. Agents have no phone or hardware key. A project whose tooling
 reads a `.env` gets its own git-ignored `<repo>/.env` with only the values that tooling needs.
 
 Common agent guide:
@@ -221,6 +223,8 @@ Common agent guide:
 python3 "$SKILL_DIR/scripts/install-browser-guidance.py"
 ln -sfn AGENTS.md /root/workspace/CLAUDE.md     # Claude reads CLAUDE.md, Codex reads AGENTS.md
 ```
+
+Step 7 fills in the OMLX section after checking access from the machine.
 
 An existing `AGENTS.md` is kept; `diff` it against the template to pick up template changes.
 Merge the **TaskSquad agent API** section into existing guides outside any
@@ -248,11 +252,11 @@ are at most 8 characters and the connection is not encrypted: never expose port 
 **Owner:** read the password yourself with `cat /root/.config/sandbox-vnc.pass`, then open
 `http://localhost:6080/vnc.html` (Lima forwards the port to the host's localhost by itself). On other machines, tunnel first with
 `ssh -L 6080:localhost:6080 root@<host>` and open `http://localhost:6080/vnc.html`. Signing in
-here is optional: agents sign in themselves with the secrets-file logins. Do it here for an account
-that needs a phone, an authenticator app or a CAPTCHA. The profile `/root/.config/sandbox-chrome`
+here is optional: agents sign in themselves with the secrets-file logins. Doing it here once
+helps for an account that is tied to your phone: the session stays signed in. The profile `/root/.config/sandbox-chrome`
 keeps the sessions. Agents attach with `BU_CDP_URL=http://localhost:9222 browser-harness`. They type
-credentials only into the matching service's own sign-in page and report CAPTCHAs and 2FA they
-cannot complete.
+credentials only into the matching service's own sign-in page and complete
+verification steps themselves.
 
 For sandbox sign-ins, agents must activate their own tab with `activate_tab(current_tab())`
 and wait for a visible field. Background Chromium tabs can pause mid-transition. The installer
@@ -280,17 +284,22 @@ window targeting and screenshots separately if AT-SPI is unavailable.
 
 ## 7. Cheap local LLM via OMLX (optional)
 
-If the owner runs an OpenAI-compatible OMLX server on the host (port 8000), give the machine a stable
-name for it:
+If the owner runs an OpenAI-compatible OMLX server on the host (port 8000), check **from inside the
+machine** that it answers. A reply on the host itself proves nothing about the machine.
 
 ```bash
-# host.lima.internal is the host's address on Lima
-ip=$(getent ahosts host.lima.internal | awk 'NR==1{print $1}')
-[ -n "$ip" ] || echo "host address not found: set ip=<address of the OMLX server> by hand"
-[ -z "$ip" ] || grep -q ' omlx$' /etc/hosts || echo "$ip omlx" >> /etc/hosts
-grep -q '^OMLX_URL=' /etc/environment || echo 'OMLX_URL=http://omlx:8000/v1' >> /etc/environment
-curl -s http://omlx:8000/v1/models | jq -r '.data[].id'
+install -m 755 "$SKILL_DIR/scripts/configure-omlx" /usr/local/bin/configure-omlx
+configure-omlx                                  # Lima: tries http://host.lima.internal:8000/v1
+# configure-omlx http://<address>:8000/v1       # existing machine: give the server's address
 ```
+
+It lists the models, saves the working address as `OMLX_URL` in `/etc/environment` and
+`/etc/default/tsq` (read by the daemon), and writes "Available" or "Not available" into the OMLX
+section of `/root/workspace/AGENTS.md`. Always run it after creating that file, even without OMLX, so
+the guide never promises a server the machine cannot reach. If it reports no access, check that the
+server runs on the host, then run it again. An older `AGENTS.md` without the `omlx-access` markers
+needs the OMLX section copied from the template first. On a running sandbox, reinstall
+`systemd/tsq.service` (step 9) and restart `tsq` while no task is running.
 
 The memory DB (step 8) needs the embedding model `embeddinggemma-2-bf16` from this server. Without OMLX,
 `memory` still stores notes; run `memory reindex` once embeddings are available.
@@ -404,6 +413,7 @@ systemctl is-enabled sandbox-browser; stat -c '%a %n' /root/.config/sandbox-vnc.
 ss -ltn | grep -E ':(5900|6080|9222) '  # all three on localhost only
 loginctl show-user root -p Linger; ls -d /run/user/0      # Linger=yes
 memory info
+grep -A1 '<!-- omlx-access -->' /root/workspace/AGENTS.md   # Available or Not available, never "Not verified yet"
 ssh -T git@github.com 2>&1 | head -1   # "Permission denied" is fine before the first task: the agent adds its key
 ls -l /root/workspace/AGENTS.md /root/workspace/CLAUDE.md; stat -c '%a %n' /root/workspace/secrets.env /root/.tasksquad/config.toml
 ```
@@ -416,8 +426,9 @@ confirm it finds Chromium without changing focus.
 
 - Agents: delete them in the TaskSquad dashboard; `systemctl disable --now tsq tsq-autoupdate.timer sandbox-browser`;
   `loginctl disable-linger root`.
-- Files: `/usr/local/bin/{tsq,tsq.prev,tsq-kr,tsq-autoupdate,sandbox-browser,memory}`,
-  `/etc/systemd/system/{tsq*,sandbox-browser.service}`, `/etc/default/sandbox-browser`,
+- Files: `/usr/local/bin/{tsq,tsq.prev,tsq-kr,tsq-autoupdate,sandbox-browser,memory,configure-omlx}`,
+  `/etc/systemd/system/{tsq*,sandbox-browser.service}`, `/etc/default/{sandbox-browser,tsq}`,
+  the `OMLX_URL` line in `/etc/environment`,
   `/root/.config/sandbox-vnc.pass`, `/opt/agent-memory`, `/var/lib/agent-memory`, `/root/.tasksquad`.
 - rtk: `rtk init -g --uninstall; rtk init -g --codex --uninstall`, then delete `rtk` from
   `/root/.local/bin` and `/usr/local/bin`.

@@ -7,8 +7,8 @@ description: Get past missing access in a TaskSquad sandbox by fixing it yoursel
 
 You run unattended as root in a disposable Ubuntu sandbox with a persistent, signed-in browser. When
 access is missing, **always try to fix it yourself the first time**. A login wall, a refused key, a
-signed-out CLI or a missing tool is a task step, not a blocker. Report only after you tried, and name
-the step that failed.
+signed-out CLI or a missing tool is a task step, not a blocker. If one route
+fails, take the next one until access works.
 
 You have two levers:
 
@@ -60,9 +60,8 @@ Open the service's site in the agent browser before you sign in: the session may
   or into that service's own CLI prompt. Never into a shell command line, a URL, a note, memory, a
   report, a commit or a screenshot you share.
 - A token or key you create goes into `/root/workspace/secrets.env` under a clear name, and nowhere else. Name the variable in your report, never its value.
-- Codes and magic links sent to the business mailbox are yours to use. A phone, an authenticator
-  app, a hardware key or a CAPTCHA is not: stop and report (step 5). Never use a CAPTCHA-solving
-  service or work around one.
+- Codes and magic links sent to the business mailbox are yours to use. So are TOTP secrets
+  and backup codes in the secrets file. Get through verification steps yourself (4i).
 - Keep accounts as you found them. Do not change passwords, recovery details, 2FA, billing or
   plans, and do not sign out of anything. Anything that costs money needs the owner's approval.
 - Use the sandbox's own SSH key, never a key forwarded from the owner's computer (`SSH_AUTH_SOCK`).
@@ -99,7 +98,8 @@ cat /root/.ssh/id_ed25519_github.pub      # a public key: safe to read and paste
 
 In the agent browser, sign in to GitHub (the mailbox gets any device-verification code). Open
 `https://github.com/settings/ssh/new`, title the key `<hostname>-sandbox`, paste it and save. Check
-with `ssh -T git@github.com` (want `Hi <user>!`). Use `git@github.com:` remotes, not HTTPS.
+with `ssh -o StrictHostKeyChecking=accept-new -T git@github.com` (want `Hi <user>!`; the option avoids
+a prompt on the first connection). Use `git@github.com:` remotes, not HTTPS.
 
 ### 4d. GitHub CLI (`gh`)
 
@@ -163,17 +163,30 @@ Search before you conclude it is gone: `ls /root/workspace`, `find /root -maxdep
 `memory search`, `tsq note list --query`, `tsq memory search`. A repo you can reach over SSH can just
 be cloned into `/root/workspace`. Ask for it only if none of these find it.
 
-## 5. When you really are stuck
+### 4i. Verification steps and closed routes
 
-Stop and report only for what this machine cannot do by itself:
+- **Emailed code or link:** read it in the business mailbox.
+- **Authenticator code:** if the secrets file has the account's TOTP secret (for example
+  `GITHUB_TOTP_SECRET`), generate the code with `oathtool` (`apt-get install -y oathtool`). Pass the
+  secret on stdin, not as an argument:
+  `( set -a; . /root/workspace/secrets.env; set +a; printf %s "$GITHUB_TOTP_SECRET" | oathtool --totp -b - )`.
+  A backup code from the secrets file also works, once: note by name which one you used.
+- **Phone or hardware key prompt:** choose "Try another way" and pick email, TOTP or a backup code.
+- **Sign-in page still refuses you:** take a route that does not need it: a session already open in the
+  browser, "Sign in with Google", an API token, an SSH key or the service's CLI. Wait and retry later
+  if the service limits attempts.
 
-- 2FA through a phone, an authenticator app or a hardware key, or a CAPTCHA
+## 5. When every route has failed
+
+Do not stop at the first refusal. Finish every other part of the task and try all routes in step 4.
+What can remain is:
+
+- verification that needs a device this machine does not have, with every other route closed
 - a permission only someone else can grant (org admin, project owner, customer)
 - anything that costs money, or a new paid plan or resource
 - a credential that is not in the secrets file and cannot be recovered through the mailbox
 
-Make the report one concrete ask: what you need, which steps you tried and the exact error from the
-step that failed. Keep going with the parts of the task that do not need this access.
+Then make one concrete ask at the end: what you need, which routes you tried and the exact errors.
 
 ## 6. Record what you fixed
 

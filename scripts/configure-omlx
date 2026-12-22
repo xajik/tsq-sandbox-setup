@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Check from INSIDE the machine that the OMLX server answers, then record the result.
+
+Usage: configure-omlx [URL]      e.g. configure-omlx http://192.168.1.20:8000/v1
+
+Tries URL, or else the saved OMLX_URL and then the Lima host address. On success it saves
+OMLX_URL for shells and the tsq daemon. Either way it writes the result into the marked OMLX
+section of AGENTS.md. Exit status: 0 reachable, 1 not reachable or AGENTS.md not updated.
+"""
+import json, os, re, sys, urllib.request
+from pathlib import Path
+
+ROOT = Path(os.environ.get("CONFIGURE_OMLX_ROOT", "/"))  # another root is for tests only
+ENV_FILES = [ROOT / "etc/environment", ROOT / "etc/default/tsq"]  # login shells, tsq.service
+GUIDE = ROOT / "root/workspace/AGENTS.md"
+LIMA_URL = "http://host.lima.internal:8000/v1"
+EMBED_MODEL = "embeddinggemma-2-bf16"
+SECTION = re.compile(r"(<!-- omlx-access -->\n).*?(<!-- /omlx-access -->)", re.S)
+
+
+def saved_url():
+    if ENV_FILES[0].exists():
+        for line in ENV_FILES[0].read_text().splitlines():
+            if line.startswith("OMLX_URL="):
+                return line.split("=", 1)[1].strip().strip("\"'")
+
+
+def models(url):
+    # ignore proxy settings: this is a local address
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(url + "/models", timeout=5) as r:
+        return [m["id"] for m in json.load(r)["data"]]
+
+
+def save(url):
+    for path in ENV_FILES:
+        lines = path.read_text().splitlines() if path.exists() else []
+        lines = [l for l in lines if not l.startswith("OMLX_URL=")] + [f"OMLX_URL={url}"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines) + "\n")
+
+
+candidates = sys.argv[1:2] or [u for u in (saved_url(), LIMA_URL) if u]
+working = None
+for url in dict.fromkeys(u.rstrip("/") for u in candidates):
+    try:
+        ids = models(url)
+    except Exception as e:
+        print(f"no access: {url} ({e})", file=sys.stderr)
+        continue
+    working = url
+    print(f"OK: {url}\nmodels: {', '.join(ids) or 'none'}")
+    if EMBED_MODEL not in ids:
+        print(f"warning: {EMBED_MODEL} is missing, so memory search has no embeddings", file=sys.stderr)
+    break
+
+if working:
+    save(working)
+    text = (f"**Available.** Access from this machine was verified during setup: `OMLX_URL={working}`.\n"
+            f"If the variable is not set in your shell, run `export OMLX_URL={working}`.\n")
+else:
+    text = ("**Not available.** This machine could not reach an OMLX server during setup. Do not rely on it.\n"
+            "The `memory` CLI still stores notes, and `memory search --text` works without it.\n")
+
+ok = False
+if GUIDE.exists():
+    new, n = SECTION.subn(lambda m: m[1] + text + m[2], GUIDE.read_text())
+    if n:
+        GUIDE.write_text(new)
+        ok = True
+if not ok:
+    print(f"{GUIDE} has no omlx-access section: copy the OMLX section from the template, then run this again",
+          file=sys.stderr)
+sys.exit(0 if working and ok else 1)

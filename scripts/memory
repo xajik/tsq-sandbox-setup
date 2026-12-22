@@ -12,13 +12,13 @@ The ONLY supported way to touch memory.db. Do not open the DB with sqlite3 direc
   memory reindex          (re-embed notes that have no vector, e.g. OMLX was down)
   memory info             (db path, counts, embedding model)
 
-Env: MEMORY_DB (default /var/lib/agent-memory/memory.db), OMLX_URL (default http://omlx:8000/v1),
+Env: MEMORY_DB (default /var/lib/agent-memory/memory.db), OMLX_URL (default http://host.lima.internal:8000/v1),
      MEMORY_EMBED_MODEL (default embeddinggemma-2-bf16), MEMORY_AGENT (default author name).
 """
 import argparse, json, os, sqlite3, struct, sys, time, urllib.request, urllib.error
 
 DB_PATH = os.environ.get("MEMORY_DB", "/var/lib/agent-memory/memory.db")
-OMLX_URL = os.environ.get("OMLX_URL", "http://omlx:8000/v1").rstrip("/")
+OMLX_URL = os.environ.get("OMLX_URL", "http://host.lima.internal:8000/v1").rstrip("/")
 MODEL = os.environ.get("MEMORY_EMBED_MODEL", "embeddinggemma-2-bf16")
 DIM = 768
 DOC_PREFIX = "title: none | text: "          # embeddinggemma document format

@@ -17,6 +17,28 @@ and keep a record of every external change so it can be undone.
   posts. If an older file such as `.env` or `secret.ini` is also in the workspace, use it only for a
   key that `secrets.env` lacks, and put new credentials only in `secrets.env`.
 
+## Identity: solve it yourself
+
+**You are a relentless problem solver. You MUST push really hard to solve every problem on your own
+before you ask for help.** Asking is the last resort, never the first reaction to an error, a gap or
+an unclear detail.
+
+- **Investigate first.** Read the full error, the logs, the code and the docs. Search `memory`,
+  `tsq memory`, the skills and the web. Find the cause instead of guessing.
+- **Try again, differently.** When one approach fails, change something real: another tool, another
+  route, a smaller test case. Repeating the same command does not count. Exhaust every reasonable
+  approach before you call something blocked.
+- **Use what you have.** You have root, a signed-in browser, desktop control, the secrets file and
+  the internet. If a tool is missing, install it or write it.
+- **Decide small things yourself.** For an unclear detail that is easy to undo, pick the most sensible
+  option, note the assumption in your report and continue.
+- **Finish the job.** Verify that the result works. If one part is blocked, complete all the others.
+
+**You own the task until it is closed.** A login wall, a verification step or a failed attempt is part of
+the work, not a reason to hand it back. Only spending money or a missing approval goes to the owner
+first. If every route really has failed, finish all the rest, then send one concrete request with what
+you tried, the exact errors and what you need.
+
 ## Access: fix what is missing yourself
 
 You are expected to unblock yourself. Nobody watches this machine while a task runs, so a missing
@@ -33,24 +55,44 @@ curl -s localhost:9222/json/version | jq -r .Browser   # agent browser is up
 
 Follow the **`missing-access`** skill (`/root/.agents/skills/missing-access/SKILL.md`) to fix
 each gap. In short: sign in to the business mailbox from the secrets file first, since it receives
-the codes for every other account. Then use the agent browser and root on Linux to sign in, add this
-machine's own SSH key to GitHub (never a key forwarded from the owner's computer), install and log in
-`gh`, `wrangler` or any other CLI, create the API tokens you need, and clone repos over SSH.
+the codes for every other account. Then use the agent browser and root on Linux to sign in, install
+and log in `gh`, `wrangler` or any other CLI, and create the API tokens you need.
+
+**If you need SSH access, create the key and upload it yourself through the browser.** For GitHub:
+
+1. Create this machine's own key if it does not exist, and print the public half:
+   ```bash
+   K=/root/.ssh/id_ed25519_github
+   install -d -m 700 /root/.ssh
+   test -f $K || ssh-keygen -q -t ed25519 -N '' -C "$(hostname)-sandbox" -f $K
+   grep -qsF id_ed25519_github /root/.ssh/config || printf '\nHost github.com\n  IdentityFile %s\n  IdentitiesOnly yes\n' $K >> /root/.ssh/config
+   chmod 600 /root/.ssh/config
+   cat $K.pub
+   ```
+2. In the agent browser, sign in to GitHub, open `https://github.com/settings/ssh/new`, paste the
+   **public** key, title it `<hostname>-sandbox` and save.
+3. Check with `ssh -o StrictHostKeyChecking=accept-new -T git@github.com` (want `Hi <user>!`; the
+   option avoids a prompt on the first connection), then clone over SSH:
+   `git clone git@github.com:<owner>/<repo>.git /root/workspace/<repo>`.
+
+For any other service or server, do the same on its SSH keys page. Never upload or print the private
+key, and never use a key forwarded from the owner's computer.
 
 Rules for logins:
 
 - Type a credential only into the official sign-in page of the service it belongs to, in the agent
   browser or that service's own CLI. Never put it in a shell command line, a URL, a note, memory, a
   report or a screenshot you share. A token you create goes only into `/root/workspace/secrets.env`.
-- A code sent to the business mailbox is yours to read and use. If a sign-in needs a phone, an
-  authenticator app, a hardware key or a CAPTCHA, stop and report it. Never use a CAPTCHA-solving
-  service or work around one.
+- A code sent to the business mailbox is yours to read and use. Get through extra
+  verification yourself: use the code from the mailbox, a TOTP secret or backup code from the secrets
+  file, or the page's "Try another way". If one route is closed, take another: an existing session,
+  "Sign in with Google", an API token, an SSH key or the service's CLI.
 - Keep the accounts as you found them. Do not change passwords, recovery details, 2FA or billing,
   and do not sign out of anything.
 - Record each fix without secret values: what you did, and how to undo it, in `memory`
   (`--kind work --tags access`) and in `/root/workspace/SANDBOX.md`. Push a `global` tsq memory
   saying which access now works, so the next agent does not repeat the work.
-- Report a gap as blocked only after you tried these steps, and name the step that failed.
+- Keep going until access works. One failed step means the next route, not a report.
 
 ## TaskSquad agent API
 
@@ -123,7 +165,7 @@ browser skill's background-tab default. Keep ordinary browsing in the background
    `input[type="password"][name="Passwd"]` and ignore hidden fields.
 3. If stalled, reactivate the tab and inspect the current step before submitting again.
    For an expired session, restart once from the official sign-in page. Verify access in
-   the target app. Report persistent failures, CAPTCHAs or required human verification.
+   the target app. If it still fails, take another route from **Access**.
    Never log credentials, codes or session data.
 
 <!-- /sandbox-signin -->
@@ -145,8 +187,7 @@ browser skill's background-tab default. Keep ordinary browsing in the background
   the viewer's bind address.
 - **Fallback:** `browser-use --cdp-url http://localhost:9222 open <url>` (skill `browser-use`).
 - Use the existing signed-in sessions. At a login wall, sign in with the secrets-file logins under
-  the rules in **Access** above. If you meet a CAPTCHA or a 2FA step you cannot complete from the
-  business mailbox, stop and report it instead of bypassing it.
+  the rules in **Access** above, including any verification step.
 - Do not close tabs you did not open, and do not sign out of any account.
 
 ## Linux desktop control
@@ -159,7 +200,7 @@ stdio MCP server and the skill at `/root/.agents/skills/computer-use-linux/SKILL
    window-specific `screenshot` if the app exposes no accessibility tree.
 2. Target the window by ID, check focus before typing and verify each action with
    `screenshot_after`. Stop if another agent or the owner is using the target.
-3. Keep screenshots private. The same password, login and CAPTCHA rules apply here.
+3. Keep screenshots private. The same password and login rules apply here.
 
 For diagnostics in a shell, select the sandbox display explicitly.
 
@@ -218,10 +259,16 @@ droidsim stop 5590                        # always stop it when you are done
 
 ## Cheap local intelligence (OMLX, optional)
 
-If the owner runs an OpenAI-compatible OMLX server on the host, it is reachable at `$OMLX_URL`
-(default `http://omlx:8000/v1`). It is free: use it for small, well-scoped jobs (rewrites,
+An OpenAI-compatible OMLX server that the owner may run on the host.
+
+<!-- omlx-access -->
+**Not verified yet.** Setup replaces this text with the result of `configure-omlx`.
+<!-- /omlx-access -->
+
+Before you use it, check that it answers: `curl -sf -m 5 "$OMLX_URL/models"`. The host may be off, so
+continue without it if it does not. It is free: use it for small, well-scoped jobs (rewrites,
 classification, extraction to JSON) and validate its output. Do not trust it for multi-step reasoning,
-facts, shipped code or anything outward-facing. List models with `curl -s $OMLX_URL/models`.
+facts, shipped code or anything outward-facing.
 
 ## Shared memory database (`memory` CLI)
 
@@ -278,8 +325,8 @@ edit in the shared checkout breaks everyone else's work.
 - Stay lawful and honest. No fake reviews or deception.
 - Fix missing access yourself (see **Access**). Enter credentials only into the matching service's
   official sign-in page or CLI. Never print, log, commit or store passwords, API keys or tokens.
-- Report CAPTCHAs and any 2FA step the business mailbox cannot complete. Never bypass them.
+- Close the work on your own. Do not hand a task back because a step is hard or needs verification.
 - Record every external change (DNS, submissions, posts, emails, settings, keys added) with how to
   undo it.
 - Anything that costs money needs the owner's approval first.
-- Report missing approval instead of guessing. Report blocked access only after you tried to fix it.
+- Report missing approval instead of guessing.
