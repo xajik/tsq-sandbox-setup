@@ -33,7 +33,10 @@ Placeholders: `<machine>` machine name, `<host-folder>` owner's folder mounted a
 ## Rules while setting up
 
 - Never print, commit or paste tokens, passwords or `.env` values. Files holding them are mode 600.
-- Steps marked **owner** need a human (interactive logins, 2FA, CAPTCHAs): stop and ask.
+- Steps marked **owner** need a human (provider logins for Claude/Codex, 2FA on a phone, CAPTCHAs):
+  stop and ask. GitHub, Cloudflare and other web accounts are not owner steps: once the owner puts
+  the account logins in the secrets file (step 5), the agents sign in and add their own keys, as
+  `AGENTS.md` **Access** describes.
 - Keep a change record (what, where, how to undo) in `/root/workspace/SANDBOX.md`, and in `memory`
   once step 8 is done.
 - Idempotent: re-running a step is safe. Scripts and units are overwritten; files you filled in
@@ -181,16 +184,24 @@ Host github.com
   IdentitiesOnly yes
 EOF
 chmod 600 /root/.ssh/config
-cat /root/.ssh/id_ed25519_github.pub   # owner: add as a GitHub SSH key (or a repo deploy key with write)
-ssh -T git@github.com                  # expect "Hi <user>!"
-
-cd /root/workspace
-[ -d <repo> ] || git clone git@github.com:<owner>/<repo>.git
+ssh -T git@github.com                  # "Hi <user>!" once the key is on GitHub
 mkdir -p /root/worktrees               # git worktrees for agents (see AGENTS.md)
 ```
 
-Secrets: the owner puts them in `/root/workspace/.env` (`chmod 600`). Copy to the repo only if its
-tooling needs it (`cp .env <repo>/.env`, must be git-ignored).
+The machine uses its own key and never the host's forwarded SSH agent: `IdentitiesOnly yes` keeps ssh
+from offering forwarded keys. You do not have to register the key or clone the repo here. On its
+first task an agent signs in to GitHub, adds `id_ed25519_github.pub` at
+`https://github.com/settings/ssh/new`, installs `gh` if needed and clones `<owner>/<repo>` into
+`/root/workspace/<repo>` (`AGENTS.md` **Access**). If you would rather do it now, or use a repo
+deploy key with write access, add the key yourself and run
+`cd /root/workspace && git clone git@github.com:<owner>/<repo>.git`.
+
+Secrets: the owner puts them in `/root/workspace/.env` (`chmod 600`, git-ignored). Besides API keys,
+add the logins the agents may use, at least the business mailbox: it receives the verification codes
+for every other account. Use plain names such as `MAIL_ADDRESS`/`MAIL_PASSWORD` and
+`GITHUB_USERNAME`/`GITHUB_PASSWORD`. Prefer accounts whose 2FA codes go to that mailbox: agents
+cannot complete phone, authenticator-app or hardware-key 2FA, nor CAPTCHAs. Copy `.env` to the repo
+only if its tooling needs it (`cp .env <repo>/.env`, must be git-ignored).
 
 Common agent guide:
 
@@ -227,10 +238,12 @@ are at most 8 characters and the connection is not encrypted: never expose port 
 **Owner:** read the password yourself with `cat /root/.config/sandbox-vnc.pass`, then open
 `http://<machine>.orb.local:6080/vnc.html` (OrbStack) or `http://localhost:6080/vnc.html` (Lima forwards
 the port to the host's localhost by itself). On other machines, tunnel first with
-`ssh -L 6080:localhost:6080 root@<host>` and open `http://localhost:6080/vnc.html`. Sign
-in to the accounts the agents may use. The profile `/root/.config/sandbox-chrome` keeps the sessions.
-Agents attach with `BU_CDP_URL=http://localhost:9222 browser-harness`. Agents must never type
-passwords; they report login walls instead.
+`ssh -L 6080:localhost:6080 root@<host>` and open `http://localhost:6080/vnc.html`. Signing in
+here is optional: agents sign in themselves with the secrets-file logins. Do it here for an account
+that needs a phone, an authenticator app or a CAPTCHA. The profile `/root/.config/sandbox-chrome`
+keeps the sessions. Agents attach with `BU_CDP_URL=http://localhost:9222 browser-harness`. They type
+credentials only into the matching service's own sign-in page and report CAPTCHAs and 2FA they
+cannot complete.
 
 Check: `curl -s localhost:9222/json/version | jq -r .Browser`.
 
@@ -377,7 +390,7 @@ systemctl is-enabled sandbox-browser; stat -c '%a %n' /root/.config/sandbox-vnc.
 ss -ltn | grep -E ':(5900|6080|9222) '  # 5900 and 9222 on localhost only; 6080 too, except on OrbStack
 loginctl show-user root -p Linger; ls -d /run/user/0      # Linger=yes
 memory info
-ssh -T git@github.com 2>&1 | head -1
+ssh -T git@github.com 2>&1 | head -1   # "Permission denied" is fine before the first task: the agent adds its key
 ls -l /root/workspace/AGENTS.md /root/workspace/CLAUDE.md; stat -c '%a %n' /root/workspace/.env /root/.tasksquad/config.toml
 ```
 
@@ -400,7 +413,7 @@ confirm it finds Chromium without changing focus.
   `codex mcp remove computer-use-linux` and `npm uninstall -g @avifen/computer-use-linux`.
   Remove the `computer-use-linux` skill from `/root/.claude/skills` and `/root/.agents/skills`.
 - GitButler: delete `but` from the same two folders, `/root/.agents/skills/but` and `/root/.claude/skills/but`.
-- GitHub: remove the machine's SSH/deploy key. Browser: sign out of the profile's accounts from the owner's side.
+- GitHub: remove the machine's SSH/deploy key and revoke the `gh` OAuth app. Cloudflare: revoke wrangler's OAuth access. Browser: sign out of the profile's accounts from the owner's side. Rotate any password that was in the secrets file.
 - Whole machine (**host**): `orb delete <machine>` or `limactl delete --force <machine>`.
 
 ## Move from Lima to OrbStack

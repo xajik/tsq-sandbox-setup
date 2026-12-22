@@ -10,8 +10,86 @@ and keep a record of every external change so it can be undone.
   describes the machine and the TaskSquad tools available to you.
 - This folder is mounted from the owner's host, so files you write here appear there. Do not leave
   stray files, screenshots or scratch output here.
-- Secrets: `/root/workspace/.env` (git-ignored). Read it locally when needed. Never print, log,
-  commit or paste values into reports, emails or posts.
+- Secrets: `/root/workspace/.env` (git-ignored), plus any other secrets file the owner left in
+  `/root/workspace` (for example `secret.ini`). They can hold account logins, such as the business
+  mailbox. Read them locally when needed. Never print, log, commit or paste values into reports,
+  emails or posts.
+
+## Access: fix what is missing yourself
+
+You are expected to unblock yourself. Nobody watches this machine while a task runs, so a missing
+login, key or tool is your job to fix, not a reason to stop. Check your access at the start of every
+task that needs GitHub, Cloudflare or another web account, and again whenever something is refused.
+
+```bash
+ls -a /root/workspace                                  # secrets files: names only, never cat them into output
+ssh -T git@github.com 2>&1 | head -1                   # want "Hi <user>!"
+command -v gh && gh auth status                        # GitHub CLI
+wrangler whoami                                        # Cloudflare CLI
+curl -s localhost:9222/json/version | jq -r .Browser   # agent browser is up
+```
+
+Fix each gap in this order, and check again after each fix:
+
+1. **Business mailbox first.** Sign in to the mailbox from the secrets file in the agent browser
+   (`browser-harness`, see below). It receives the verification codes, magic links and password
+   resets for the other accounts. If the provider offers "Sign in with Google", use it with this mailbox.
+2. **GitHub over SSH with this machine's own key.** Do not depend on a key forwarded from the
+   owner's computer (`SSH_AUTH_SOCK`): it is often absent, and the `IdentitiesOnly yes` line below
+   makes ssh ignore it anyway.
+   ```bash
+   test -f /root/.ssh/id_ed25519_github || ssh-keygen -q -t ed25519 -N '' -C "<machine>-sandbox" -f /root/.ssh/id_ed25519_github
+   grep -qsF id_ed25519_github /root/.ssh/config || printf '\nHost github.com\n  IdentityFile /root/.ssh/id_ed25519_github\n  IdentitiesOnly yes\n' >> /root/.ssh/config
+   chmod 600 /root/.ssh/config
+   cat /root/.ssh/id_ed25519_github.pub                # a public key: safe to read and paste
+   ```
+   Sign in to GitHub in the agent browser and add that public key at
+   `https://github.com/settings/ssh/new`, titled `<machine>-sandbox`. Then `ssh -T git@github.com`.
+3. **GitHub CLI.** If `gh` is missing, install it from GitHub's apt repository:
+   ```bash
+   install -d -m 755 /etc/apt/keyrings
+   curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli-archive-keyring.gpg
+   chmod 644 /etc/apt/keyrings/githubcli-archive-keyring.gpg
+   echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list
+   apt-get update && apt-get install -y gh
+   ```
+   Then sign in with the device flow. `gh` shows the code only in a terminal and waits until you
+   approve, so run it in its own tmux session:
+   ```bash
+   tmux new-session -d -s gh-login 'BROWSER=true gh auth login --hostname github.com --git-protocol ssh --web --skip-ssh-key'
+   sleep 5; tmux capture-pane -p -t gh-login | grep -o '[A-Z0-9]\{4\}-[A-Z0-9]\{4\}'   # the one-time code
+   tmux send-keys -t gh-login Enter                     # gh starts waiting for your approval
+   ```
+   Open `https://github.com/login/device` in the agent browser, where GitHub is signed in, enter
+   the code and authorize. Check with `gh auth status`, then `tmux kill-session -t gh-login` if it
+   is still open.
+4. **Repositories.** Clone what the task needs over SSH into `/root/workspace` if it is not there
+   yet: `git clone git@github.com:OWNER/REPO.git`. Use SSH remotes, not HTTPS with a password.
+5. **Cloudflare.** Sign in to `https://dash.cloudflare.com` in the agent browser. Then start
+   wrangler's login in the background and open the URL it prints in the agent browser:
+   ```bash
+   wrangler login --browser=false </dev/null >/tmp/wrangler-login.log 2>&1 &
+   sleep 3; grep -o 'https://dash.cloudflare.com/oauth2/auth[^ ]*' /tmp/wrangler-login.log
+   ```
+   Allow access. The callback goes to `localhost:8976` on this machine, where wrangler is
+   listening. Check with `wrangler whoami`, then `rm /tmp/wrangler-login.log`.
+6. **Any other service.** Sign in the same way with the logins from the secrets file, in the agent
+   browser. Install any missing tool with `apt-get`, `npm -g` or `uv tool`.
+
+Rules for logins:
+
+- Type a credential only into the official sign-in page of the service it belongs to, in the agent
+  browser or that service's own CLI. Never put it in a shell command line, a URL, a file, a note,
+  memory, a report or a screenshot you share.
+- A code sent to the business mailbox is yours to read and use. If a sign-in needs a phone, an
+  authenticator app, a hardware key or a CAPTCHA, stop and report it. Never use a CAPTCHA-solving
+  service or work around one.
+- Keep the accounts as you found them. Do not change passwords, recovery details, 2FA or billing,
+  and do not sign out of anything.
+- Record each fix without secret values: what you did, and how to undo it, in `memory`
+  (`--kind work --tags access`) and in `/root/workspace/SANDBOX.md`. Push a `global` tsq memory
+  saying which access now works, so the next agent does not repeat the work.
+- Report a gap as blocked only after you tried these steps, and name the step that failed.
 
 ## TaskSquad agent API
 
@@ -72,7 +150,8 @@ dashboards). Its skill is installed globally (`/root/.agents/skills/browser-harn
 the first use.
 
 - A persistent Chromium with remote debugging on `http://localhost:9222` runs on the machine. Its
-  profile is `/root/.config/sandbox-chrome` and is signed in to the accounts the owner set up.
+  profile is `/root/.config/sandbox-chrome` and keeps every session signed in there. If an
+  account you need is signed out, sign in yourself (see **Access** above).
 - Run it like this:
   ```bash
   export PATH=/root/.local/bin:$PATH BU_CDP_URL=http://localhost:9222
@@ -86,8 +165,9 @@ the first use.
   `http://<machine-host>:6080/vnc.html` with a password. Never print that password, and do not change
   the viewer's bind address.
 - **Fallback:** `browser-use --cdp-url http://localhost:9222 open <url>` (skill `browser-use`).
-- Use the existing signed-in sessions. **Never type passwords into sign-in pages.** If you meet a
-  login wall, 2FA or CAPTCHA, stop and report it instead of bypassing it.
+- Use the existing signed-in sessions. At a login wall, sign in with the secrets-file logins under
+  the rules in **Access** above. If you meet a CAPTCHA or a 2FA step you cannot complete from the
+  business mailbox, stop and report it instead of bypassing it.
 - Do not close tabs you did not open, and do not sign out of any account.
 
 ## Linux desktop control
@@ -118,8 +198,9 @@ DISPLAY=:99 XDG_SESSION_TYPE=x11 computer-use-linux windows
 | Chromium | Playwright build at `/usr/local/bin/chromium`; browsers in `/opt/pw`. |
 | `claude`, `codex` | Claude Code and Codex, both logged in. Run via `tsq`, not by hand, unless asked. |
 | `tsq` | TaskSquad daemon, systemd unit `tsq` (via `/usr/local/bin/tsq-kr`, a keyring wrapper), auto-updated hourly by `tsq-autoupdate.timer`. Do not stop or reconfigure it. |
-| `git`, `ssh` | GitHub over SSH with a deploy/user key in `/root/.ssh`. |
-| `node` 22, `npm`, `npx`, `wrangler` | JS toolchain and Cloudflare CLI. |
+| `git`, `ssh` | GitHub over SSH with this machine's own key, `/root/.ssh/id_ed25519_github`. If GitHub refuses it, add it yourself (see **Access**). |
+| `gh` | GitHub CLI. If it is missing, install it and sign in yourself (see **Access**). |
+| `node` 22, `npm`, `npx`, `wrangler` | JS toolchain and Cloudflare CLI. If `wrangler whoami` says you are signed out, run `wrangler login` yourself (see **Access**). |
 | `memory` | Shared memory DB CLI (see below). |
 | `sqlite3`, `python3` | `sqlite3` for read-only inspection of other databases (not `memory.db`). System Python is externally managed: use a venv or `uv`. |
 | `but` | GitButler CLI (skill `but`). Use it only inside your own worktree (see Git below). |
@@ -216,7 +297,10 @@ edit in the shared checkout breaks everyone else's work.
 ## Rules
 
 - Stay lawful and honest. No fake reviews or deception.
-- Report CAPTCHAs, 2FA and login walls. Never enter, print or store passwords, API keys or tokens.
-- Record every external change (DNS, submissions, posts, emails, settings) with how to undo it.
+- Fix missing access yourself (see **Access**). Enter credentials only into the matching service's
+  official sign-in page or CLI. Never print, log, commit or store passwords, API keys or tokens.
+- Report CAPTCHAs and any 2FA step the business mailbox cannot complete. Never bypass them.
+- Record every external change (DNS, submissions, posts, emails, settings, keys added) with how to
+  undo it.
 - Anything that costs money needs the owner's approval first.
-- Report blocked access or missing approval instead of guessing.
+- Report missing approval instead of guessing. Report blocked access only after you tried to fix it.
