@@ -13,7 +13,7 @@ Files in this skill (paths relative to the folder that holds this `SKILL.md`, ca
 
 | File | Installed to | Purpose |
 |---|---|---|
-| `scripts/create-machine` | runs on the **host** | Creates the machine on the platform the owner picks: OrbStack, Lima or an existing one |
+| `scripts/create-machine` | runs on the **host** | Creates the machine on the platform the owner picks: Lima or an existing one |
 | `templates/lima.yaml` | used by `create-machine` | Lima machine definition |
 | `scripts/tsq-kr` | `/usr/local/bin/tsq-kr` | Runs tsq inside a private D-Bus session with an unlocked gnome-keyring (tsq stores credentials in the keyring) |
 | `scripts/tsq-autoupdate` | `/usr/local/bin/tsq-autoupdate` | Hourly updater: latest GitHub release, sha256 check, waits for idle agents, restarts, rolls back on failure |
@@ -50,23 +50,20 @@ Placeholders: `<machine>` machine name, `<host-folder>` owner's folder mounted a
 
 | Platform | When | Root shell | Viewer (step 6) |
 |---|---|---|---|
-| `orbstack` (default) | macOS | `orb -m <machine> -u root bash` | `http://<machine>.orb.local:6080/vnc.html` |
-| `lima` | macOS or Linux, open source | `limactl shell --workdir / <machine> sudo -i` | `http://localhost:6080/vnc.html` |
+| `lima` (default) | macOS or Linux, open source | `limactl shell --workdir / <machine> sudo -i` | `http://localhost:6080/vnc.html` |
 | `existing` | any Ubuntu 24.04+ with systemd (VM, LXC, cloud) | your own, e.g. `ssh root@<host>` | SSH tunnel, see step 6 |
 
 ```bash
 "$SKILL_DIR/scripts/create-machine" <machine> <host-folder>             # shows a menu
-"$SKILL_DIR/scripts/create-machine" orbstack <machine> <host-folder>    # no menu (agents, scripts)
+"$SKILL_DIR/scripts/create-machine" lima <machine> <host-folder>        # no menu (agents, scripts)
 ```
 
-On OrbStack and Lima only `<host-folder>` is shared with the machine, as `/root/workspace`. The Lima
-machine gets 8 GiB of memory (change it in `templates/lima.yaml`). Lima does not start
-machines at login unless you run `limactl autostart enable <machine>`. To replace a Lima sandbox with an
-OrbStack one, follow "Move from Lima to OrbStack" at the end.
+On Lima only `<host-folder>` is shared with the machine, as `/root/workspace`. The machine gets 8 GiB of
+memory (change it in `templates/lima.yaml`). Lima does not start machines at login unless you run
+`limactl autostart enable <machine>`.
 
 For Android app work, decide the CPU type now: droidsim (step 3) needs x86_64, and machines on Apple
-Silicon are ARM by default. `SANDBOX_ARCH=amd64` in front of `create-machine orbstack ...` creates an
-x86_64 machine, which is emulated and therefore slower.
+Silicon are ARM. On an Apple Silicon host, use an `existing` x86_64 machine for that work.
 
 ## 2. System packages
 
@@ -238,8 +235,6 @@ infrastructure, email rules). Keep the business role and goal in `<repo>/AGENTS.
 ```bash
 install -m 755 "$SKILL_DIR/scripts/sandbox-browser" /usr/local/bin/sandbox-browser
 install -m 644 "$SKILL_DIR/systemd/sandbox-browser.service" /etc/systemd/system/
-# OrbStack only: let the host open the viewer at <machine>.orb.local. Never do this on cloud or LAN machines.
-uname -r | grep -qi orbstack && echo 'SANDBOX_VNC_BIND=0.0.0.0' > /etc/default/sandbox-browser
 systemctl daemon-reload
 systemctl enable sandbox-browser
 pkill x11vnc; pkill websockify; sleep 2   # drop viewers started by an older, passwordless version
@@ -251,8 +246,7 @@ The password is generated on first start in `/root/.config/sandbox-vnc.pass` (mo
 are at most 8 characters and the connection is not encrypted: never expose port 6080 to the internet.
 
 **Owner:** read the password yourself with `cat /root/.config/sandbox-vnc.pass`, then open
-`http://<machine>.orb.local:6080/vnc.html` (OrbStack) or `http://localhost:6080/vnc.html` (Lima forwards
-the port to the host's localhost by itself). On other machines, tunnel first with
+`http://localhost:6080/vnc.html` (Lima forwards the port to the host's localhost by itself). On other machines, tunnel first with
 `ssh -L 6080:localhost:6080 root@<host>` and open `http://localhost:6080/vnc.html`. Signing in
 here is optional: agents sign in themselves with the secrets-file logins. Do it here for an account
 that needs a phone, an authenticator app or a CAPTCHA. The profile `/root/.config/sandbox-chrome`
@@ -290,8 +284,8 @@ If the owner runs an OpenAI-compatible OMLX server on the host (port 8000), give
 name for it:
 
 ```bash
-# host address: host.orb.internal on OrbStack, host.lima.internal on Lima
-ip=$(for h in host.orb.internal host.lima.internal; do getent ahosts $h; done | awk 'NR==1{print $1}')
+# host.lima.internal is the host's address on Lima
+ip=$(getent ahosts host.lima.internal | awk 'NR==1{print $1}')
 [ -n "$ip" ] || echo "host address not found: set ip=<address of the OMLX server> by hand"
 [ -z "$ip" ] || grep -q ' omlx$' /etc/hosts || echo "$ip omlx" >> /etc/hosts
 grep -q '^OMLX_URL=' /etc/environment || echo 'OMLX_URL=http://omlx:8000/v1' >> /etc/environment
@@ -407,7 +401,7 @@ DISPLAY=:99 XDG_SESSION_TYPE=x11 computer-use-linux doctor | jq .readiness
 DISPLAY=:99 XDG_SESSION_TYPE=x11 computer-use-linux windows   # expect Chromium
 command -v droidsim && droidsim run version       # only if droidsim was installed
 systemctl is-enabled sandbox-browser; stat -c '%a %n' /root/.config/sandbox-vnc.pass     # enabled, 600
-ss -ltn | grep -E ':(5900|6080|9222) '  # 5900 and 9222 on localhost only; 6080 too, except on OrbStack
+ss -ltn | grep -E ':(5900|6080|9222) '  # all three on localhost only
 loginctl show-user root -p Linger; ls -d /run/user/0      # Linger=yes
 memory info
 ssh -T git@github.com 2>&1 | head -1   # "Permission denied" is fine before the first task: the agent adds its key
@@ -434,30 +428,4 @@ confirm it finds Chromium without changing focus.
   Remove the `computer-use-linux` skill from `/root/.claude/skills` and `/root/.agents/skills`.
 - GitButler: delete `but` from the same two folders, `/root/.agents/skills/but` and `/root/.claude/skills/but`.
 - GitHub: remove the machine's SSH/deploy key and revoke the `gh` OAuth app. Cloudflare: revoke wrangler's OAuth access. Browser: sign out of the profile's accounts from the owner's side. Rotate any password that was in the secrets file.
-- Whole machine (**host**): `orb delete <machine>` or `limactl delete --force <machine>`.
-
-## Move from Lima to OrbStack
-
-`<old>` is the Lima machine, `<new>` the OrbStack one. Both use the same `<host-folder>`, so the project
-repo, `secrets.env` and `AGENTS.md` need no copying. Everything else under `/root` lives inside the old machine.
-
-1. In `<old>`, push or merge the work in `/root/worktrees`: worktrees are **not** moved. Check each one
-   with `git status` and `git log --branches --not --remotes`.
-2. In `<old>`, once agents are idle: `systemctl disable --now tsq tsq-autoupdate.timer`. Two daemons must
-   never run with the same agent tokens.
-3. **Host:** `"$SKILL_DIR/scripts/create-machine" orbstack <new> <host-folder>`.
-4. **Host:** copy the memory DB, agent config and GitHub key through a pipe, so no secrets land on the
-   host's disk:
-
-   ```bash
-   set -o pipefail
-   limactl shell --workdir / <old> sudo tar -C / -czf - var/lib/agent-memory \
-     root/.tasksquad/config.toml root/.ssh/id_ed25519_github root/.ssh/id_ed25519_github.pub |
-     orb -m <new> -u root tar -C / -xzpf -
-   ```
-5. In `<new>`, run steps 2 to 11; they keep the copied files. After step 8, run
-   `chgrp -R agentmem /var/lib/agent-memory`. In the repo, run `git worktree prune`.
-6. **Owner:** log in again to Claude, Codex, tsq and the browser accounts. Logins are not copied.
-7. When step 11 passes on `<new>`, and only with the owner's approval, delete the old machine:
-   `limactl delete --force <old>` (**host**). Until then, rolling back is stopping `tsq` in `<new>` and
-   running `systemctl enable --now tsq tsq-autoupdate.timer` in `<old>`.
+- Whole machine (**host**): `limactl delete --force <machine>`.

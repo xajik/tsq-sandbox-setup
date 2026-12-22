@@ -7,8 +7,7 @@ service, and starts Claude Code or Codex for each task you assign in the TaskSqu
 ## Installation
 
 You need a TaskSquad account, Claude and/or Codex logins, a GitHub repo, and somewhere to run the
-sandbox: [OrbStack](https://orbstack.dev) (default), [Lima](https://lima-vm.io), or an Ubuntu 24.04+
-machine you already have.
+sandbox: [Lima](https://lima-vm.io) (default), or an Ubuntu 24.04+ machine you already have.
 
 1. Install the skill globally for both agents:
 
@@ -85,7 +84,7 @@ tail /var/log/tsq-autoupdate.log      # daemon updates
   for project rules.
 - **Add or change agents:** edit `config.toml`, then run `systemctl restart tsq` while no task is running.
 - **Watch the browser or sign in again:** open the viewer, see [SKILL.md step 6](SKILL.md#6-persistent-agent-browser).
-- **Move from Lima to OrbStack, or remove the sandbox:** see the end of [SKILL.md](SKILL.md).
+- **Remove the sandbox:** see [SKILL.md step 12](SKILL.md#12-undo).
 
 ## Repository layout
 
