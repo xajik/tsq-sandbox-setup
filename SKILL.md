@@ -25,6 +25,7 @@ Files in this skill (paths relative to the folder that holds this `SKILL.md`, ca
 | `systemd/tsq-autoupdate.{service,timer}` | `/etc/systemd/system/` | Auto-update |
 | `templates/config.toml.example` | `/root/.tasksquad/config.toml` | Daemon agents (ids + tokens) |
 | `templates/AGENTS.md` | `/root/workspace/AGENTS.md` | Common machine guide for every agent |
+| `skills/find-credentials/SKILL.md` | `/root/.agents/skills/find-credentials` | Where agents find every login and token: `/root/workspace/secrets.env` |
 | `skills/missing-access/SKILL.md` | `/root/.agents/skills/missing-access` | How agents fix missing logins, keys, CLIs and tokens themselves with the browser and Linux |
 
 Placeholders: `<machine>` machine name, `<host-folder>` owner's folder mounted as `/root/workspace`,
@@ -138,7 +139,7 @@ x86_64 libraries. Building apps also needs the project's own JDK and Android SDK
 ```bash
 npx skills add browser-use/browser-harness -g -y
 npx skills add agent-sh/computer-use-linux --skill computer-use-linux -g -y
-npx skills add xajik/tsq-sandbox-setup --full-depth --skill missing-access -g -y   # agents fix their own access
+npx skills add xajik/tsq-sandbox-setup --full-depth --skill find-credentials --skill missing-access -g -y   # credentials and access
 npx skills add cloudflare/skills -g -y          # only if the project uses Cloudflare
 but skill install --global --path '~/.agents/skills/but'   # without it, every `but` call nags agents to install it
 # skills land in /root/.agents/skills; make them visible to Claude Code too:
@@ -198,12 +199,22 @@ first task an agent signs in to GitHub, adds `id_ed25519_github.pub` at
 deploy key with write access, add the key yourself and run
 `cd /root/workspace && git clone git@github.com:<owner>/<repo>.git`.
 
-Secrets: the owner puts them in `/root/workspace/.env` (`chmod 600`, git-ignored). Besides API keys,
-add the logins the agents may use, at least the business mailbox: it receives the verification codes
+Secrets: the owner puts every credential the agents may use in `/root/workspace/secrets.env`: one `KEY='value'`
+per line, mode 600, and git-ignored through `/secrets.env` in the workspace's `.gitignore`. The
+TaskSquad app writes both when you enter secrets while creating a sandbox, or later under
+**Secrets → Edit…**. By hand:
+
+```bash
+cd /root/workspace
+(umask 077; touch secrets.env) && chmod 600 secrets.env
+grep -qsxF /secrets.env .gitignore || printf '# TaskSquad sandbox secrets\n/secrets.env\n' >> .gitignore
+```
+
+Besides API keys, add the logins the agents may use, at least the business mailbox: it receives the verification codes
 for every other account. Use plain names such as `MAIL_ADDRESS`/`MAIL_PASSWORD` and
 `GITHUB_USERNAME`/`GITHUB_PASSWORD`. Prefer accounts whose 2FA codes go to that mailbox: agents
-cannot complete phone, authenticator-app or hardware-key 2FA, nor CAPTCHAs. Copy `.env` to the repo
-only if its tooling needs it (`cp .env <repo>/.env`, must be git-ignored).
+cannot complete phone, authenticator-app or hardware-key 2FA, nor CAPTCHAs. A project whose tooling
+reads a `.env` gets its own git-ignored `<repo>/.env` with only the values that tooling needs.
 
 Common agent guide:
 
@@ -393,7 +404,7 @@ ss -ltn | grep -E ':(5900|6080|9222) '  # 5900 and 9222 on localhost only; 6080 
 loginctl show-user root -p Linger; ls -d /run/user/0      # Linger=yes
 memory info
 ssh -T git@github.com 2>&1 | head -1   # "Permission denied" is fine before the first task: the agent adds its key
-ls -l /root/workspace/AGENTS.md /root/workspace/CLAUDE.md; stat -c '%a %n' /root/workspace/.env /root/.tasksquad/config.toml
+ls -l /root/workspace/AGENTS.md /root/workspace/CLAUDE.md; stat -c '%a %n' /root/workspace/secrets.env /root/.tasksquad/config.toml
 ```
 
 Reboot the machine once and repeat these checks: the browser and the daemon must come back by themselves.
@@ -421,7 +432,7 @@ confirm it finds Chromium without changing focus.
 ## Move from Lima to OrbStack
 
 `<old>` is the Lima machine, `<new>` the OrbStack one. Both use the same `<host-folder>`, so the project
-repo, `.env` and `AGENTS.md` need no copying. Everything else under `/root` lives inside the old machine.
+repo, `secrets.env` and `AGENTS.md` need no copying. Everything else under `/root` lives inside the old machine.
 
 1. In `<old>`, push or merge the work in `/root/worktrees`: worktrees are **not** moved. Check each one
    with `git status` and `git log --branches --not --remotes`.

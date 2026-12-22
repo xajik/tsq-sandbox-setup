@@ -10,10 +10,12 @@ and keep a record of every external change so it can be undone.
   describes the machine and the TaskSquad tools available to you.
 - This folder is mounted from the owner's host, so files you write here appear there. Do not leave
   stray files, screenshots or scratch output here.
-- Secrets: `/root/workspace/.env` (git-ignored), plus any other secrets file the owner left in
-  `/root/workspace` (for example `secret.ini`). They can hold account logins, such as the business
-  mailbox. Read them locally when needed. Never print, log, commit or paste values into reports,
-  emails or posts.
+- **Credentials: read every login, password and API token from `/root/workspace/secrets.env`.** It has one
+  `KEY='value'` per line (for example `MAIL_ADDRESS`, `MAIL_PASSWORD`, `GITHUB_USERNAME`), is
+  git-ignored and is mode 600. See the `find-credentials` skill. Load it in the command that needs it
+  with `set -a; . /root/workspace/secrets.env; set +a`. Never print, log, commit or paste values into reports, emails or
+  posts. If an older file such as `.env` or `secret.ini` is also in the workspace, use it only for a
+  key that `secrets.env` lacks, and put new credentials only in `secrets.env`.
 
 ## Access: fix what is missing yourself
 
@@ -22,7 +24,7 @@ login, key or tool is your job to fix, not a reason to stop. Check your access a
 task that needs GitHub, Cloudflare or another web account, and again whenever something is refused.
 
 ```bash
-ls -a /root/workspace                                  # secrets files: names only, never cat them into output
+sed -n 's/^\(export \)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)=.*/\2/p' /root/workspace/secrets.env   # key names only
 ssh -T git@github.com 2>&1 | head -1                   # want "Hi <user>!"
 command -v gh && gh auth status                        # GitHub CLI
 wrangler whoami                                        # Cloudflare CLI
@@ -39,7 +41,7 @@ Rules for logins:
 
 - Type a credential only into the official sign-in page of the service it belongs to, in the agent
   browser or that service's own CLI. Never put it in a shell command line, a URL, a note, memory, a
-  report or a screenshot you share. A token you create goes only into `/root/workspace/.env`.
+  report or a screenshot you share. A token you create goes only into `/root/workspace/secrets.env`.
 - A code sent to the business mailbox is yours to read and use. If a sign-in needs a phone, an
   authenticator app, a hardware key or a CAPTCHA, stop and report it. Never use a CAPTCHA-solving
   service or work around one.

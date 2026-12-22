@@ -38,8 +38,7 @@ Read the exact error, then put it in one class:
 ## 2. Take stock of what you already have
 
 ```bash
-ls -a /root/workspace                       # secrets files: .env, secret.ini, ... (names only)
-grep -o '^[A-Za-z_][A-Za-z0-9_.-]*' /root/workspace/.env 2>/dev/null   # key names only, never values
+sed -n 's/^\(export \)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)=.*/\2/p' /root/workspace/secrets.env   # key names only, never values
 memory search "access" -k 5                 # what earlier agents fixed on this machine
 tsq memory search "access"                  # what the project knows
 ssh -T git@github.com 2>&1 | head -1
@@ -48,7 +47,8 @@ wrangler whoami
 curl -s localhost:9222/json/version | jq -r .Browser
 ```
 
-Read a secrets value only into the place that needs it. Never `cat` a secrets file into your output.
+Every credential the owner gave you is in `/root/workspace/secrets.env`: follow the `find-credentials` skill to read
+it. Read a value only into the place that needs it. Never `cat` a secrets file into your output.
 Open the service's site in the agent browser before you sign in: the session may already be there.
 
 ## 3. Rules that always hold
@@ -56,8 +56,7 @@ Open the service's site in the agent browser before you sign in: the session may
 - Type a credential only into the official sign-in page of its own service, in the agent browser,
   or into that service's own CLI prompt. Never into a shell command line, a URL, a note, memory, a
   report, a commit or a screenshot you share.
-- A token or key you create goes into `/root/workspace/.env` (`chmod 600`) under a clear name, and
-  nowhere else. Name the variable in your report, never its value.
+- A token or key you create goes into `/root/workspace/secrets.env` under a clear name, and nowhere else. Name the variable in your report, never its value.
 - Codes and magic links sent to the business mailbox are yours to use. A phone, an authenticator
   app, a hardware key or a CAPTCHA is not: stop and report (step 5). Never use a CAPTCHA-solving
   service or work around one.
@@ -143,7 +142,7 @@ Most CLIs use one of three flows. Each works here, because the browser runs on t
 - **Localhost callback** (prints an authorize URL and listens on a local port): run it in the
   background with output to a temp file, open the URL in the agent browser, approve.
 - **Token paste**: create the token in the service's dashboard (4g), then give it to the CLI through
-  its own prompt or an environment variable read from `.env`, never as a command-line argument.
+  its own prompt or an environment variable loaded from `secrets.env`, never as a command-line argument.
 
 If a CLI insists on a terminal, run it in tmux and drive it with `tmux send-keys`.
 
@@ -151,8 +150,8 @@ If a CLI insists on a terminal, run it in tmux and drive it with `tmux send-keys
 
 Sign in to the service's dashboard in the agent browser, open its API tokens page and create a token
 with the **smallest scope and shortest expiry** the task needs. Copy it from the page through
-`browser-harness` straight into `/root/workspace/.env` without printing it, for example by having
-the harness script append `NAME=value` to the file. Load it with `set -a; . /root/workspace/.env; set +a`
+`browser-harness` straight into `/root/workspace/secrets.env` without printing it, for example by having
+the harness script append `NAME='value'` to the file. Load it with `set -a; . /root/workspace/secrets.env; set +a`
 in the command that needs it.
 
 ### 4h. A missing repo, file or folder

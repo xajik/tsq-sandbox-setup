@@ -18,7 +18,7 @@ machine you already have.
 2. Ask Claude Code or Codex to "set up a tsq sandbox", or follow [SKILL.md](SKILL.md) by hand.
 3. The agent stops when it needs you: to choose the platform, log in to Claude and Codex, supply the
    agent ids and tokens, and put the account logins (at least the business mailbox) in
-   `/root/workspace/.env`. Sandbox agents use those logins to sign in to GitHub, Cloudflare and other
+   `/root/workspace/secrets.env` (the TaskSquad app writes it and git-ignores it). Sandbox agents use those logins to sign in to GitHub, Cloudflare and other
    accounts themselves, add the machine's SSH key and install missing CLIs (see `AGENTS.md` **Access**
    and the [`missing-access`](skills/missing-access/SKILL.md) skill).
 4. Assign a trivial task to each agent in the dashboard and check that it completes.
@@ -52,7 +52,7 @@ TaskSquad dashboard          sandbox machine (Ubuntu, root)
 4. The daemon updates itself hourly, but only while no agent is running a task.
 
 Agents run as root **without permission prompts**. That is why they get a separate machine. They can
-still use everything you give it: the shared folder, the GitHub key, `.env` and the browser's signed-in
+still use everything you give it: the shared folder, the GitHub key, `secrets.env` and the browser's signed-in
 accounts. Share only what the agents need, and prefer a repo deploy key and dedicated accounts.
 
 ## What agents get
