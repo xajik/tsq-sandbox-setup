@@ -16,6 +16,9 @@ You have two levers:
   `/root/.config/sandbox-chrome`. Use it to sign in, read verification codes in the mailbox, approve
   device codes and OAuth screens, add SSH keys and create API tokens in dashboards. Read its skill
   (`/root/.agents/skills/browser-harness/SKILL.md`) before the first use.
+  For sandbox sign-ins, foreground your own tab with `activate_tab(current_tab())` after
+  navigation or switching back from mail. Wait for the visible form before retrying.
+  Restart an expired flow once from the official site and verify access in the target app.
 - **Linux.** Root, `apt-get`, `npm -g`, `uv tool`, `curl`, `tmux`, `ssh-keygen`. Use it to install any
   missing tool, generate keys and run CLI logins. Use `computer-use-linux` on display `:99` only for
   native windows the browser cannot reach.

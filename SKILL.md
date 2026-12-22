@@ -220,6 +220,8 @@ Common agent guide:
 
 ```bash
 [ -e /root/workspace/AGENTS.md ] || cp "$SKILL_DIR/templates/AGENTS.md" /root/workspace/AGENTS.md
+# Reapply after browser skill updates, including on existing sandbox machines.
+python3 "$SKILL_DIR/scripts/install-browser-guidance.py"
 ln -sfn AGENTS.md /root/workspace/CLAUDE.md     # Claude reads CLAUDE.md, Codex reads AGENTS.md
 ```
 
@@ -257,6 +259,11 @@ that needs a phone, an authenticator app or a CAPTCHA. The profile `/root/.confi
 keeps the sessions. Agents attach with `BU_CDP_URL=http://localhost:9222 browser-harness`. They type
 credentials only into the matching service's own sign-in page and report CAPTCHAs and 2FA they
 cannot complete.
+
+For sandbox sign-ins, agents must activate their own tab with `activate_tab(current_tab())`
+and wait for a visible field. Background Chromium tabs can pause mid-transition. The installer
+above applies the sign-in section of `templates/AGENTS.md` to installed browser skills and the
+existing workspace guide without replacing project instructions.
 
 Check: `curl -s localhost:9222/json/version | jq -r .Browser`.
 

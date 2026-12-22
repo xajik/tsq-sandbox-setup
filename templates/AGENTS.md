@@ -110,6 +110,24 @@ For an image in a task reply, use `tsq send-image --task "$TSQ_TASK_ID" "$image_
 dashboards). Its skill is installed globally (`/root/.agents/skills/browser-harness`); read it before
 the first use.
 
+<!-- sandbox-signin -->
+**Sign-in in the dedicated sandbox browser.** For authorized sign-ins, this rule overrides the
+browser skill's background-tab default. Keep ordinary browsing in the background.
+
+1. Use only your own tab. After opening or switching to it, call `activate_tab(current_tab())`
+   in browser-harness (Playwright: `await page.bringToFront()`). Repeat after returning from
+   email or a popup. Attaching to a tab alone can leave Chromium's animations paused.
+2. Before each step, verify the official origin, `document.visibilityState === "visible"` and
+   an enabled, visible field. Wait up to 15 seconds for the next step. Google can show the
+   password URL while the email form is still on screen. Wait for a rendered
+   `input[type="password"][name="Passwd"]` and ignore hidden fields.
+3. If stalled, reactivate the tab and inspect the current step before submitting again.
+   For an expired session, restart once from the official sign-in page. Verify access in
+   the target app. Report persistent failures, CAPTCHAs or required human verification.
+   Never log credentials, codes or session data.
+
+<!-- /sandbox-signin -->
+
 - A persistent Chromium with remote debugging on `http://localhost:9222` runs on the machine. Its
   profile is `/root/.config/sandbox-chrome` and keeps every session signed in there. If an
   account you need is signed out, sign in yourself (see **Access** above).

@@ -55,6 +55,9 @@ nowhere else:
   load the file as above in the same command.
 - **A sign-in page in the agent browser**: read the value inside the `browser-harness` script and
   type it into the field. Do not print it or put it in a screenshot you share.
+  In the dedicated sandbox, call `activate_tab(current_tab())` on your own sign-in tab before
+  each step. Confirm the official origin and a visible, enabled field before entering a secret.
+  A hidden password input or a changed URL alone does not mean the form is ready.
 - **A CLI that prompts for a password**: pipe the value from the loaded variable to its own prompt or
   stdin, never as a command-line argument, which other processes can see.
 - **Project tooling that wants `.env`**: write only the keys it needs to a git-ignored `<repo>/.env`
